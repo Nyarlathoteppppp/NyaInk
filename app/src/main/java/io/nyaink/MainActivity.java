@@ -3,6 +3,8 @@ package io.nyaink;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -10,6 +12,8 @@ import android.graphics.Typeface;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.*;
+import java.io.IOException;
+import java.io.InputStream;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -18,9 +22,55 @@ import java.util.Random;
 public final class MainActivity extends Activity {
     private TextView date;
     private Button connect;
+    private ImageView cover;
+    private final Runnable dismiss = this::showDesktop;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (state == null && showCover()) return;
+        showDesktop();
+    }
+
+    private boolean showCover() {
+        Bitmap image;
+        try (InputStream stream = getAssets().open("startup.png")) {
+            image = BitmapFactory.decodeStream(stream);
+        } catch (IOException absent) {
+            return false;
+        }
+        if (image == null) return false;
+        cover = new ImageView(this);
+        cover.setBackgroundColor(Ink.PAPER);
+        cover.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        cover.setImageBitmap(image);
+        cover.setContentDescription("轻触进入 NyaInk");
+        cover.setOnClickListener(v -> showDesktop());
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        setContentView(cover);
+        return true;
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        // A launcher can start behind the lock screen. Count only visible time.
+        if (cover != null) {
+            cover.removeCallbacks(dismiss);
+            if (focused) cover.postDelayed(dismiss, 2500);
+        }
+    }
+
+    @Override protected void onDestroy() {
+        if (cover != null) cover.removeCallbacks(dismiss);
+        super.onDestroy();
+    }
+
+    private void showDesktop() {
+        if (cover != null) {
+            cover.removeCallbacks(dismiss);
+            cover.setImageDrawable(null);
+            cover = null;
+        }
         LinearLayout root = Ink.base(this);
         LinearLayout top = Ink.row(this);
         TextView logo = Ink.text(this, "NyaInk", 27, true);
@@ -35,17 +85,17 @@ public final class MainActivity extends Activity {
         LinearLayout page = Ink.column(this);
         scroll.addView(page);
         FrameLayout landscape = new FrameLayout(this);
-        landscape.setMinimumHeight(Ink.dp(this, 140));
         landscape.addView(new Ridge(this));
         date = Ink.text(this, "", 20, true);
         date.setPadding(0, Ink.dp(this, 18), 0, 0);
         landscape.addView(date);
-        page.addView(landscape, new LinearLayout.LayoutParams(-1, -2, 2));
+        page.addView(landscape, new LinearLayout.LayoutParams(-1, Ink.dp(this, 140), 2));
         Ink.rule(page, 2);
         entry(page, "01", "任务", "发给 Mac · 查看进度和结果", TasksActivity.class);
         entry(page, "02", "书架", "PDF、纯文本与 Markdown", LibraryActivity.class);
         entry(page, "03", "手写", "本地便签 · 按页发送", NotesActivity.class);
         entry(page, "04", "应用", "打开其他应用 · 桌面设置", AppsActivity.class);
+        updateHeader();
     }
 
     private void entry(LinearLayout page, String n, String title, String subtitle, Class<?> target) {
@@ -72,6 +122,10 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (date != null) updateHeader();
+    }
+
+    private void updateHeader() {
         date.setText(new SimpleDateFormat("M 月 d 日   EEEE", Locale.CHINA).format(new Date()));
         connect.setText(Api.configured(this) ? "Mac 设置" : "连接 Mac");
     }

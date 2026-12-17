@@ -13,8 +13,12 @@ mkdir -p build
 work="$(mktemp -d "$PWD/build/compile.XXXXXXXX")"
 trap 'rm -r "$work"' EXIT
 src=app/src/main
+mkdir "$work/assets"
+if [[ -f private/startup.png ]]; then
+    cp private/startup.png "$work/assets/startup.png"
+fi
 "$tools/aapt2" compile --dir "$src/res" -o "$work/res.zip"
-"$tools/aapt2" link -I "$platform" --manifest "$src/AndroidManifest.xml" --java "$work/gen" -o "$work/base.apk" "$work/res.zip"
+"$tools/aapt2" link -I "$platform" -A "$work/assets" --manifest "$src/AndroidManifest.xml" --java "$work/gen" -o "$work/base.apk" "$work/res.zip"
 mkdir "$work/classes"
 find "$src/java" "$work/gen" -name '*.java' -print0 | xargs -0 javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$platform:$tools/core-lambda-stubs.jar" -d "$work/classes"
 jar cf "$work/classes.jar" -C "$work/classes" .

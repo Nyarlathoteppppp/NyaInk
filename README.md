@@ -22,6 +22,12 @@ python3 mac/nyaink.py serve
 
 在允许安装应用的测试设备上安装 `build/NyaInk-debug.apk`。初次启动可离线试用手写和本地书架。卸载会清除离线数据。调试签名仅用于开发，勿用于正式分发。
 
+## 本地启动图
+
+将竖版 PNG 放在 `private/startup.png` 后运行 `./scripts/build.sh`。NyaInk 首次创建桌面时全屏等比显示，轻触可跳过，等待 2.5 秒自动进入桌面。未放图片时直接进入桌面。`private/` 和 `build/` 已被 Git 忽略，但打出的 APK 包含原图，分享前请留意。
+
+运行 `python3 scripts/boot-screen.py` 可单独生成 825 × 1200 的 `build/bootanimation.zip`，按 [Android 9 的开机动画格式](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-9.0.0_r61/cmds/bootanimation/FORMAT.md) 循环显示同一张静态图。脚本只打包，不连接设备。安装 APK 不会替换系统开机画面或通电时的厂商标志。讯飞固件是否读取此格式仍待验证。
+
 ## 与 Mac 配对
 
 默认服务只监听本机。要连接实机，在可信 Wi-Fi 下用 Mac 的局域网地址启动服务，例如 `python3 mac/nyaink.py serve --host 192.168.1.23`。在「连接 Mac」填入 `http://192.168.1.23:8717` 和终端显示的配对码。服务使用明文 HTTP，不要开放到公网。
@@ -30,4 +36,5 @@ python3 mac/nyaink.py serve
 
 ## 验证状态
 
-目标设备的 USB 产品名为 IFLYTEK AINOTE 9.7，设备代号 XF-E97，报告固件为 XFDXUT197E_R_2.1.2。能通过 ADB 枚举设备，普通系统属性查询受限。当前为开发预览版，应用安装、默认桌面、翻页键、触笔压感及墨水屏刷新仍待实机验收。
+- **Android 9 模拟器**　逻辑分辨率 825 × 1200。验证了无图启动、带图启动、轻触跳过、自动进入桌面和从书架返回。另在临时系统镜像里验证了重启时显示单帧开机图并正常进入 Android。
+- **讯飞实机**　USB 产品名 IFLYTEK AINOTE 9.7，代号 XF-E97，用户报告固件 XFDXUT197E_R_2.1.2。能通过 ADB 枚举，普通查询与应用启动命令被拒绝，流式和非流式安装均未成功。通过 MTP 传入文件并读回核对成功。可将单页 PDF 放在「讯飞阅读」顶层用于预览。默认桌面、系统开机图、翻页键、压感和墨水刷新仍待实机验收。
