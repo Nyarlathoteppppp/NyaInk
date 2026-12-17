@@ -2,6 +2,20 @@
 
 用 Python 3.9 以上版本启动。服务只依赖标准库。以下命令都从仓库根目录执行。
 
+## USB 导入原厂书架
+
+讯飞 T1B 可通过 USB 数据线直接将文件传到原厂「讯飞阅读」，无需在设备安装 NyaInk 或启动 Wi-Fi 服务。仅此工具需要可选的 USB 依赖。
+
+```sh
+python3 -m venv build/usb-venv
+source build/usb-venv/bin/activate
+python3 -m pip install pyusb libusb-package
+python3 mac/nyaink_usb.py status
+python3 mac/nyaink_usb.py send "$HOME/Downloads/示例.pdf"
+```
+
+`status` 显示型号、电量和存储空间。`send` 每次把一份 PDF、TXT、EPUB 或 MOBI 放进「讯飞阅读」顶层，传完读回比对。同名且内容一致时跳过，内容不同时保留原文件并提示改名。传输时请关闭其他正在使用该设备的 MTP 客户端。
+
 ## 连接设备
 
 先在 Mac 上测试，默认只监听本机的 `127.0.0.1:8717`。
@@ -74,3 +88,4 @@ python3 -m unittest discover -s mac -v
 ```
 
 测试以临时数据目录和本机随机端口运行，Codex 子进程使用模拟对象，无需登录或调用模型。
+USB 测试使用模拟数据，无需接入设备或安装可选依赖。

@@ -8,6 +8,7 @@
 - **任务**　在墨水屏提问，在 Mac 查看和接手。Mac 端可手动回填结果，或在本机确认后交给只读 Codex。仅处理 NyaInk 队列中的任务。
 - **书架**　从系统文件选择器导入，或从 Mac 下载 PDF、UTF-8 TXT 和 Markdown 源文。文件保留在应用内，记录阅读位置。
 - **手写**　支持手指和触笔，多页离线保存，可撤销和擦除。点「发送到 Mac」只发送当前页 PNG。
+- **原厂书架**　即使固件不允许安装 APK，Mac 也可通过 [USB 导入工具](mac/README.md#usb-导入原厂书架) 将 PDF、TXT、EPUB 或 MOBI 传到「讯飞阅读」并读回核对。
 
 ## 从源码运行
 
@@ -26,7 +27,14 @@ python3 mac/nyaink.py serve
 
 将竖版 PNG 放在 `private/startup.png` 后运行 `./scripts/build.sh`。NyaInk 首次创建桌面时全屏等比显示，轻触可跳过，等待 2.5 秒自动进入桌面。未放图片时直接进入桌面。`private/` 和 `build/` 已被 Git 忽略，但打出的 APK 包含原图，分享前请留意。
 
-运行 `python3 scripts/boot-screen.py` 可单独生成 825 × 1200 的 `build/bootanimation.zip`，按 [Android 9 的开机动画格式](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-9.0.0_r61/cmds/bootanimation/FORMAT.md) 循环显示同一张静态图。脚本只打包，不连接设备。安装 APK 不会替换系统开机画面或通电时的厂商标志。讯飞固件是否读取此格式仍待验证。
+系统启动图单独打包，竖屏 825 × 1200，循环显示一张静态图。两个命令都只在本地生成文件。
+
+| 命令 | 文件 | 格式 |
+| --- | --- | --- |
+| `python3 scripts/boot-screen.py --t1` | `build/T1/bootanimation.zip` | 按 T1 官方 2.2.0 包的目录结构，1 fps，16 位 RGB555 BMP。需要 JDK 11+ |
+| `python3 scripts/boot-screen.py` | `build/bootanimation.zip` | [Android 9 通用布局](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-9.0.0_r61/cmds/bootanimation/FORMAT.md)，2 fps，保留 PNG |
+
+这些 ZIP 仅含显示资源，不能当作系统升级包安装。安装 NyaInk APK 不会替换系统开机动画或通电时的厂商标志。
 
 ## 与 Mac 配对
 
@@ -36,5 +44,6 @@ python3 mac/nyaink.py serve
 
 ## 验证状态
 
-- **Android 9 模拟器**　逻辑分辨率 825 × 1200。验证了无图启动、带图启动、轻触跳过、自动进入桌面和从书架返回。另在临时系统镜像里验证了重启时显示单帧开机图并正常进入 Android。
-- **讯飞实机**　USB 产品名 IFLYTEK AINOTE 9.7，代号 XF-E97，用户报告固件 XFDXUT197E_R_2.1.2。能通过 ADB 枚举，普通查询与应用启动命令被拒绝，流式和非流式安装均未成功。通过 MTP 传入文件并读回核对成功。可将单页 PDF 放在「讯飞阅读」顶层用于预览。默认桌面、系统开机图、翻页键、压感和墨水刷新仍待实机验收。
+- **Android 9 模拟器**　逻辑分辨率 825 × 1200。验证了无图启动、带图启动、轻触跳过、自动进入桌面和从书架返回。临时系统镜像分别显示了 PNG 和 T1 格式的 BMP。在系统设置的「默认应用 → 主屏幕应用」中选定 NyaInk 并等设置保存后，两次重启均自动进入桌面。
+- **讯飞实机**　USB 产品名 IFLYTEK AINOTE 9.7，代号 XF-E97，用户报告固件 XFDXUT197E_R_2.1.2。能通过 ADB 枚举，普通查询、调试提权和应用启动命令被拒绝，流式和非流式安装均未成功。标准 Fastboot 锁状态查询不可用，锁定状态未知。已正常回到 Android，MTP 可导入、回读及核对文件。默认桌面、系统开机图、翻页键、压感和墨水刷新仍待实机验收。
+- **固件范围**　[官网 T1B 下载页](https://iflyink.com/#/downloads/firmware?device=t1b) 本次提供 XFDXUT197E_R_2.2.0。包内 `/system/media/bootanimation.zip` 使用 `desc.txt` 和 `p1/0.bmp`。未取得 2.1.2 同版包，也未验证无法启动时的整机恢复路径。
