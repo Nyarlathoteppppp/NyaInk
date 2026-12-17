@@ -100,7 +100,9 @@ class UsbTests(unittest.TestCase):
         ]
         with TemporaryDirectory() as folder, patch.object(reader, "SLEEP_IMAGE", Path(folder) / "sleep.png"):
             reader.SLEEP_IMAGE.write_bytes(b"png")
-            self.assertIn("回读核对", reader.stage_sleep())
+            message = reader.stage_sleep()
+            self.assertIn("回读核对", message)
+            self.assertIn("可能清除旧签名", message)
         self.assertEqual(session.call_count, 2)
         upload = cmd.call_args_list[1]
         self.assertEqual(upload.args, (reader.SEND_INFO, reader.STORAGE, reader.ROOT))
@@ -126,7 +128,9 @@ class UsbTests(unittest.TestCase):
             for previous in (b"png", b"personal"):
                 cmd.side_effect = [pack("<II", 1, 7), bytes(52) + text(".sleep.png"), previous]
                 if previous == b"png":
-                    self.assertIn("未重复发送", reader.stage_sleep())
+                    message = reader.stage_sleep()
+                    self.assertIn("未重复发送", message)
+                    self.assertIn("可能清除旧签名", message)
                 else:
                     with self.assertRaises(FileExistsError):
                         reader.stage_sleep()

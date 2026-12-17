@@ -176,20 +176,25 @@ def stage_sleep():
     """Stage only the shared-storage PNG read by the stock signature editor."""
     if not SLEEP_IMAGE.is_file():
         raise FileNotFoundError("请先运行 python3 scripts/boot-screen.py --t1")
+    guidance = (
+        "\n文件就位后仍需在平板上确认。断开数据线，打开「通用设置 → 签名设置」。"
+        "\n未看到新背景或要保留旧签名时，请直接退出。空白保存可能清除旧签名。"
+        "\n看到新背景且无需保留签名时，可点「修改签名」，等一秒再点「确定」，短按电源键检查。"
+    )
     data = SLEEP_IMAGE.read_bytes()
     with tablet() as cmd:
         existing = find(cmd, ROOT, SLEEP_NAME)
         if existing is not None:
             if cmd(GET_OBJECT, existing) != data:
                 raise FileExistsError("设备已有不同的 .sleep.png，已保留原图")
-            return "共享存储顶层的 .sleep.png 与本地一致，未重复发送"
+            return "共享存储顶层的 .sleep.png 与本地一致，未重复发送" + guidance
         _write_file(cmd, ROOT, SLEEP_NAME, data, 0x380B)  # PNG
     # The editor looks up a specific filename, not the transient MTP handle.
     with tablet() as cmd:
         handle = find(cmd, ROOT, SLEEP_NAME)
         if handle is None or cmd(GET_OBJECT, handle) != data:
             raise OSError("无法从共享存储顶层按原名回读 .sleep.png，请检查设备中的文件")
-    return f"已按文件名回读核对 .sleep.png（{len(data)} 字节）。请在平板「签名设置」预览并保存"
+    return f"已按文件名回读核对 .sleep.png（{len(data)} 字节）" + guidance
 
 
 def _reply_target(cmd, parent, name, data):
