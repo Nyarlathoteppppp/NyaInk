@@ -165,15 +165,65 @@ class UsbTaskTests(unittest.TestCase):
             document("""<w:p><w:r><w:t>一</w:t></w:r><w:r><w:t>起</w:t><w:br/>
                 <w:t>看书</w:t></w:r></w:p><w:p><w:r><w:t>可以吗？</w:t></w:r></w:p>""")
         ]
-        self.assertEqual(reader.read_question(), "一起\n看书\n可以吗？")
+        self.assertEqual(reader.read_question(), (reader.QUESTION, "一起\n看书\n可以吗？"))
         self.assertEqual(cmd.call_args_list[-1], call(reader.GET_OBJECT, 9))
 
+    @patch.object(reader, "tablet")
+    def test_list_docx_only_reads_office_metadata(self, session):
+        cmd = session.return_value.__enter__.return_value
+        cmd.side_effect = [
+            pack("<II", 1, 4), bytes(52) + text(reader.OFFICE),
+            pack("<IIII", 3, 8, 9, 10), bytes(52) + text("日记.docx"),
+            bytes(52) + text("记录.pdf"), bytes(52) + text("周会 节选.DOCX"),
+        ]
+        with patch("sys.argv", ["nyaink_usb.py", "list-docx"]), redirect_stdout(StringIO()) as output:
+            reader.main()
+        self.assertEqual(output.getvalue(), "日记.docx\n周会 节选.DOCX\n")
+        self.assertEqual(cmd.call_args_list[2], call(reader.GET_HANDLES, reader.STORAGE, 0, 4))
+        self.assertTrue(all(c.args[0] in (reader.GET_HANDLES, reader.GET_INFO) for c in cmd.call_args_list))
+
+    @patch.object(nyaink, "run_codex")
+    @patch.object(reader, "tablet")
+    @patch.object(reader, "entries")
+    def test_sync_tracks_actual_filename_for_identical_exports(self, entries, session, codex):
+        cmd = session.return_value.__enter__.return_value
+        first = "阅读 笔记_分享_2026_12_18_10_00_00.docx"
+        second = "阅读 笔记_节选_2026_12_18_10_01_00.DOCX"
+        entries.side_effect = [[(reader.OFFICE, 4)], [(first, 8), (second, 9)]] * 3
+        cmd.return_value = document("<w:p><w:r><w:t>同一问题</w:t></w:r></w:p>")
+        with patch.object(nyaink, "Library", return_value=self.library), redirect_stdout(StringIO()):
+            for name in (second.lower(), first, second):
+                with patch("sys.argv", ["nyaink_usb.py", "sync", "--docx", name]):
+                    reader.main()
+        self.assertEqual(cmd.call_args_list, [call(reader.GET_OBJECT, h) for h in (9, 8, 9)])
+        codex.assert_not_called()
+        self.assertEqual([task["title"] for task in self.library.tasks()], ["同一问题", "同一问题"])
+        with self.library.connect() as db:
+            sources = dict(db.execute("SELECT source, task_id FROM imports"))
+        self.assertEqual(sources, {f"office文档/{second}": 1, f"office文档/{first}": 2})
+
+    @patch.object(reader, "tablet")
+    def test_unknown_or_non_docx_selection_does_not_read_another_document(self, session):
+        cmd = session.return_value.__enter__.return_value
+        for name in ("", "不存在.docx", "记录.pdf"):
+            cmd.side_effect = [
+                pack("<II", 1, 4), bytes(52) + text(reader.OFFICE),
+                pack("<III", 2, 8, 9), bytes(52) + text(reader.QUESTION), bytes(52) + text("记录.pdf"),
+            ]
+            with self.assertRaisesRegex(FileNotFoundError, "list-docx"):
+                reader.sync(self.library, docx=name)
+        self.assertNotIn(reader.GET_OBJECT, [c.args[0] for c in cmd.call_args_list])
+        self.assertFalse(self.library.tasks())
+
     def test_empty_or_invalid_question(self):
-        for contents in (b"not a zip", document("<w:p/>"), document("<w:p>")):
+        for contents in (b"not a zip", document("<w:p/>"), document("<w:p>"),
+                         document("<w:p><w:r><w:t>　 </w:t></w:r></w:p>")):
             with self.assertRaises(ValueError):
                 reader.question_text(contents)
+        with self.assertRaisesRegex(ValueError, "无法读取 研讨会.docx"):
+            reader.question_text(b"invalid", "研讨会.docx")
 
-    @patch.object(reader, "read_question", return_value="提问")
+    @patch.object(reader, "read_question", return_value=(reader.QUESTION, "提问"))
     @patch.object(reader, "_upload")
     @patch.object(nyaink, "run_codex")
     def test_repeat_sync_reuses_task_and_returns_only_its_own_answer(self, codex, upload, read):
@@ -188,12 +238,12 @@ class UsbTaskTests(unittest.TestCase):
         codex.assert_not_called()
         upload.assert_called_once_with("讯飞阅读", "NyaInk-回复-2.txt",
                                        "提问\n\n答复\n".encode("utf-8-sig"), revisions=True)
-        read.return_value = "下一题"
+        read.return_value = reader.QUESTION, "下一题"
         self.assertIn("queued", reader.sync(self.library, codex=True))
         codex.assert_called_once_with(self.library, "3")
         upload.assert_called_once()
 
-    @patch.object(reader, "read_question", return_value="问题")
+    @patch.object(reader, "read_question", return_value=(reader.QUESTION, "问题"))
     @patch.object(reader, "tablet")
     def test_revised_reply_keeps_previous_editions_and_skips_unchanged(self, session, read):
         cmd = session.return_value.__enter__.return_value
@@ -237,7 +287,7 @@ class UsbTaskTests(unittest.TestCase):
                          ("NyaInk-回复-1-v11.txt", False))
         cmd.assert_called_once_with(reader.GET_OBJECT, 42)
 
-    @patch.object(reader, "read_question", return_value="再试一次")
+    @patch.object(reader, "read_question", return_value=(reader.QUESTION, "再试一次"))
     @patch.object(reader, "_upload")
     @patch("nyaink.subprocess.run")
     @patch("sys.stdin.isatty", return_value=True)

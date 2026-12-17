@@ -121,23 +121,33 @@ def find(cmd, parent, name):
     return next((h for n, h in entries(cmd, parent) if n.casefold() == name.casefold()), None)
 
 
-def read_question():
+def docx_entries(cmd):
+    folder = find(cmd, ROOT, OFFICE)
+    if folder is None:
+        raise FileNotFoundError(f"未找到「{OFFICE}」目录")
+    for name, handle in entries(cmd, folder):
+        if Path(name).suffix.lower() == ".docx":
+            yield name, handle
+
+
+def read_question(docx=QUESTION):
     with tablet() as cmd:
-        folder = find(cmd, ROOT, OFFICE)
-        handle = find(cmd, folder, QUESTION) if folder is not None else None
-        if handle is None:
-            raise FileNotFoundError(f"未找到「{OFFICE}/{QUESTION}」，请确认原文件已保存")
-        data = cmd(GET_OBJECT, handle)
-    return question_text(data)
+        for name, handle in docx_entries(cmd):
+            if name.casefold() == docx.casefold():
+                data = cmd(GET_OBJECT, handle)
+                break
+        else:
+            raise FileNotFoundError(f"未找到「{OFFICE}/{docx}」，可用 list-docx 查看文件名")
+    return name, question_text(data, name)
 
 
-def question_text(data):
+def question_text(data, name=QUESTION):
     """Read body paragraphs only. The template keeps instructions in the footer."""
     try:
         with ZipFile(BytesIO(data)) as doc:
             body = ET.fromstring(doc.read("word/document.xml"))
     except (BadZipFile, KeyError, ET.ParseError) as exc:
-        raise ValueError(f"无法读取 {QUESTION}，请在 WPS 中保存为 DOCX 后重试") from exc
+        raise ValueError(f"无法读取 {name}，请在 WPS 中保存为 DOCX 后重试") from exc
     w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
     spaces = {w + "br": "\n", w + "cr": "\n", w + "tab": "\t"}
     paragraphs = []
@@ -151,8 +161,9 @@ def question_text(data):
     return question
 
 
-def sync(library, *, codex=False):
-    task_id = library.create(read_question(), source=f"{OFFICE}/{QUESTION}")
+def sync(library, *, docx=QUESTION, codex=False):
+    name, question = read_question(docx)
+    task_id = library.create(question, source=f"{OFFICE}/{name}")
     task = library.task(task_id)
     if codex and task["status"] in ("queued", "failed"):
         nyaink.run_codex(library, task_id)
@@ -177,9 +188,9 @@ def stage_sleep():
     if not SLEEP_IMAGE.is_file():
         raise FileNotFoundError("请先运行 python3 scripts/boot-screen.py --t1")
     guidance = (
-        "\n文件就位后仍需在平板上确认。断开数据线，打开「通用设置 → 签名设置」。"
+        "\n首次设置时，点桌面右上角的齿轮，打开「全部设置 → 签名设置」。"
         "\n未看到新背景或要保留旧签名时，请直接退出。空白保存可能清除旧签名。"
-        "\n看到新背景且无需保留签名时，可点「修改签名」，等一秒再点「确定」，短按电源键检查。"
+        "\n看到新背景且无需保留签名时，点「修改签名」，等一秒，不落笔点「确定」。退出后短按电源键检查。"
     )
     data = SLEEP_IMAGE.read_bytes()
     with tablet() as cmd:
@@ -253,7 +264,10 @@ def main():
     commands.add_parser("status", help="查看型号、电量和存储空间")
     commands.add_parser("stage-sleep", help="把 T1 签名背景放到共享存储顶层，不修改系统设置")
     commands.add_parser("send", help="导入一本书或一份 DOCX 文档").add_argument("file", type=Path)
+    commands.add_parser("list-docx", help=f"只列出「{OFFICE}」中的 DOCX 文件名，不读取正文")
     tasks = commands.add_parser("sync", help="读取提问文档，已有回复则送到原厂书架")
+    tasks.add_argument("--docx", default=QUESTION, metavar="文件名",
+                       help=f"指定「{OFFICE}」内的 DOCX 文件名，默认 {QUESTION}")
     tasks.add_argument("--codex", action="store_true", help="在 Mac 上确认后交给只读 Codex")
     args = parser.parse_args()
     if args.command == "status":
@@ -261,9 +275,13 @@ def main():
             print(status(cmd))
     elif args.command == "stage-sleep":
         print(stage_sleep())
+    elif args.command == "list-docx":
+        with tablet() as cmd:
+            for name, _ in docx_entries(cmd):
+                print(name)
     elif args.command == "sync":
         library = nyaink.Library(os.environ.get("NYAINK_HOME", nyaink.DEFAULT_HOME))
-        print(sync(library, codex=args.codex))
+        print(sync(library, docx=args.docx, codex=args.codex))
     else:
         print(send(args.file))
 
