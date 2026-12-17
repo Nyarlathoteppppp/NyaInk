@@ -91,6 +91,48 @@ class UsbTests(unittest.TestCase):
         self.assertIn("office文档/NyaInk-提问.docx", reader.send(Path(reader.QUESTION)))
         self.assertEqual(cmd.call_args_list[-1], call(reader.GET_OBJECT, 21))
 
+    @patch.object(reader, "tablet")
+    def test_sleep_png_reopens_shared_root_by_name(self, session):
+        cmd = session.return_value.__enter__.return_value
+        cmd.side_effect = [
+            bytes(4), pack("<III", reader.STORAGE, 0, 21), b"", b"png",
+            pack("<II", 1, 35), bytes(52) + text(".sleep.png"), b"png",
+        ]
+        with TemporaryDirectory() as folder, patch.object(reader, "SLEEP_IMAGE", Path(folder) / "sleep.png"):
+            reader.SLEEP_IMAGE.write_bytes(b"png")
+            self.assertIn("回读核对", reader.stage_sleep())
+        self.assertEqual(session.call_count, 2)
+        upload = cmd.call_args_list[1]
+        self.assertEqual(upload.args, (reader.SEND_INFO, reader.STORAGE, reader.ROOT))
+        info = upload.kwargs["payload"]
+        self.assertEqual(reader.OBJECT.unpack_from(info), (reader.STORAGE, 0x380B, 3, 0))
+        self.assertEqual(info[52:], text(".sleep.png") + bytes(3))
+        self.assertEqual(cmd.call_args_list[-1], call(reader.GET_OBJECT, 35))
+
+    @patch.object(reader, "tablet")
+    def test_sleep_must_be_visible_by_filename_after_transfer(self, session):
+        cmd = session.return_value.__enter__.return_value
+        cmd.side_effect = [bytes(4), pack("<III", reader.STORAGE, 0, 21), b"", b"png", bytes(4)]
+        with TemporaryDirectory() as folder, patch.object(reader, "SLEEP_IMAGE", Path(folder) / "sleep.png"):
+            reader.SLEEP_IMAGE.write_bytes(b"png")
+            with self.assertRaisesRegex(OSError, "按原名回读"):
+                reader.stage_sleep()
+
+    @patch.object(reader, "tablet")
+    def test_sleep_never_overwrites_existing_background(self, session):
+        cmd = session.return_value.__enter__.return_value
+        with TemporaryDirectory() as folder, patch.object(reader, "SLEEP_IMAGE", Path(folder) / "sleep.png"):
+            reader.SLEEP_IMAGE.write_bytes(b"png")
+            for previous in (b"png", b"personal"):
+                cmd.side_effect = [pack("<II", 1, 7), bytes(52) + text(".sleep.png"), previous]
+                if previous == b"png":
+                    self.assertIn("未重复发送", reader.stage_sleep())
+                else:
+                    with self.assertRaises(FileExistsError):
+                        reader.stage_sleep()
+        self.assertFalse(any(c.args[0] in (reader.SEND_INFO, reader.SEND_OBJECT)
+                             for c in cmd.call_args_list))
+
 
 def document(paragraphs):
     data = BytesIO()

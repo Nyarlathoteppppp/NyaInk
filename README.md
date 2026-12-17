@@ -34,12 +34,12 @@ python3 mac/nyaink.py serve
 
 | 命令 | 文件 | 格式 |
 | --- | --- | --- |
-| `python3 scripts/boot-screen.py --t1` | `build/T1/bootanimation.zip` | 按 T1 官方 2.2.0 包的目录结构，1 fps，16 位 RGB555 BMP。需要 JDK 11+ |
+| `python3 scripts/boot-screen.py --t1` | `build/T1/bootanimation.zip` 和 `build/T1/sleep.png` | 按 T1 官方 2.2.0 包的目录结构，1 fps，16 位 RGB555 BMP。另存同一帧为休眠背景 PNG。需要 JDK 11+ |
 | `python3 scripts/boot-screen.py` | `build/bootanimation.zip` | [Android 9 通用布局](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-9.0.0_r61/cmds/bootanimation/FORMAT.md)，2 fps，保留 PNG |
 
 这些 ZIP 仅含显示资源，不能当作系统升级包安装。安装 NyaInk APK 不会替换系统开机动画或通电时的厂商标志。
 
-讯飞的休眠图由系统单独显示。已在 2.2.0 的厂商资源中找到灯塔图 `android:drawable/black_sleep`。[休眠图实验](sleep-overlay/README.md)复用启动图制作资源覆盖包。Android 9 模拟器要求平台签名，尚未在实机替换休眠图。
+**休眠图**　官方 2.2.0 固件的「签名设置」会先查找共享存储顶层的 `.sleep.png` 作为背景。签名页保存的整屏图优先于默认灯塔图。可用 [USB 工具放入背景](mac/README.md#准备签名页的休眠背景)，无需安装 NyaInk。实机已按原名回读核对，尚未确认 2.1.2 的签名页和休眠显示效果。[资源覆盖实验](sleep-overlay/README.md)走的是另一条路径，不能覆盖已保存的整屏图。
 
 ## 与 Mac 配对
 

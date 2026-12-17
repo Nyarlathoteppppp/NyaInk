@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Transfer reading and office documents over the stock iFlytek T1B MTP interface."""
+"""Transfer books, office documents and the signature background over T1B MTP."""
 
 import argparse
 from contextlib import contextmanager
@@ -23,6 +23,8 @@ ROOT = 0xFFFFFFFF
 READER = "讯飞阅读"
 OFFICE = "office文档"
 QUESTION = "NyaInk-提问.docx"
+SLEEP_IMAGE = Path(__file__).resolve().parents[1] / "build/T1/sleep.png"
+SLEEP_NAME = ".sleep.png"
 HEADER = struct.Struct("<IHHI")  # Length, container type, code, transaction ID
 OBJECT = struct.Struct("<IH2xI26xI10x")  # Storage, format, size, parent
 GET_HANDLES, GET_INFO, GET_OBJECT = 0x1007, 0x1008, 0x1009
@@ -170,6 +172,26 @@ def send(path):
     return _upload(OFFICE if suffix == ".docx" else READER, path.name, path.read_bytes())
 
 
+def stage_sleep():
+    """Stage only the shared-storage PNG read by the stock signature editor."""
+    if not SLEEP_IMAGE.is_file():
+        raise FileNotFoundError("请先运行 python3 scripts/boot-screen.py --t1")
+    data = SLEEP_IMAGE.read_bytes()
+    with tablet() as cmd:
+        existing = find(cmd, ROOT, SLEEP_NAME)
+        if existing is not None:
+            if cmd(GET_OBJECT, existing) != data:
+                raise FileExistsError("设备已有不同的 .sleep.png，已保留原图")
+            return "共享存储顶层的 .sleep.png 与本地一致，未重复发送"
+        _write_file(cmd, ROOT, SLEEP_NAME, data, 0x380B)  # PNG
+    # The editor looks up a specific filename, not the transient MTP handle.
+    with tablet() as cmd:
+        handle = find(cmd, ROOT, SLEEP_NAME)
+        if handle is None or cmd(GET_OBJECT, handle) != data:
+            raise OSError("无法从共享存储顶层按原名回读 .sleep.png，请检查设备中的文件")
+    return f"已按文件名回读核对 .sleep.png（{len(data)} 字节）。请在平板「签名设置」预览并保存"
+
+
 def _reply_target(cmd, parent, name, data):
     # A Mac update can change the answer without changing the task number.
     # Compare the newest edition only, including when an answer is reverted.
@@ -205,21 +227,26 @@ def _upload(folder, name, data, *, revisions=False):
         if exists:
             return f"文件已存在，内容一致，未重复发送 · {name}"
 
-        filename = name.encode("utf-16le") + b"\0\0"
-        info = OBJECT.pack(STORAGE, 0x3000, len(data), parent)
-        info += bytes([len(filename) // 2]) + filename + bytes(3)
-        reply = cmd(SEND_INFO, STORAGE, parent, payload=info)
-        _, _, handle = struct.unpack("<III", reply)
-        cmd(SEND_OBJECT, payload=data)
-        if cmd(GET_OBJECT, handle) != data:
-            raise OSError("回读内容与本地文件不一致，请检查设备中的文件")
+        _write_file(cmd, parent, name, data, 0x3000)
     return f"已发送并回读核对 · {folder}/{name} · {len(data)} 字节"
+
+
+def _write_file(cmd, parent, name, data, file_format):
+    filename = name.encode("utf-16le") + b"\0\0"
+    info = OBJECT.pack(STORAGE, file_format, len(data), 0 if parent == ROOT else parent)
+    info += bytes([len(filename) // 2]) + filename + bytes(3)
+    reply = cmd(SEND_INFO, STORAGE, parent, payload=info)
+    _, _, handle = struct.unpack("<III", reply)
+    cmd(SEND_OBJECT, payload=data)
+    if cmd(GET_OBJECT, handle) != data:
+        raise OSError("回读内容与本地文件不一致，请检查设备中的文件")
 
 
 def main():
     parser = argparse.ArgumentParser(description="讯飞 T1B USB 导入书籍和文档")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("status", help="查看型号、电量和存储空间")
+    commands.add_parser("stage-sleep", help="把 T1 签名背景放到共享存储顶层，不修改系统设置")
     commands.add_parser("send", help="导入一本书或一份 DOCX 文档").add_argument("file", type=Path)
     tasks = commands.add_parser("sync", help="读取提问文档，已有回复则送到原厂书架")
     tasks.add_argument("--codex", action="store_true", help="在 Mac 上确认后交给只读 Codex")
@@ -227,6 +254,8 @@ def main():
     if args.command == "status":
         with tablet() as cmd:
             print(status(cmd))
+    elif args.command == "stage-sleep":
+        print(stage_sleep())
     elif args.command == "sync":
         library = nyaink.Library(os.environ.get("NYAINK_HOME", nyaink.DEFAULT_HOME))
         print(sync(library, codex=args.codex))

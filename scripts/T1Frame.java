@@ -5,7 +5,7 @@ import java.awt.image.BufferedImage;
 import java.io.File;
 import javax.imageio.ImageIO;
 
-/** Render the T1's single RGB555 boot frame with the same fit as the launcher. */
+/** Export the same fitted RGB555 frame for T1 boot and the stock signature page. */
 class T1Frame {
     public static void main(String[] args) throws Exception {
         BufferedImage image = ImageIO.read(new File(args[0]));
@@ -20,6 +20,7 @@ class T1Frame {
         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
         g.drawImage(image, (width - w) / 2, (height - h) / 2, w, h, null);
         g.dispose();
+        ImageIO.write(frame, "png", new File(args[5]));
         ImageIO.write(frame, "bmp", System.out);
     }
 }
