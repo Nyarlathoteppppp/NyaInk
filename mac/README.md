@@ -2,6 +2,19 @@
 
 用 Python 3.9 以上版本启动。服务只依赖标准库。以下命令都从仓库根目录执行。
 
+## 在讯飞上安装和打开 NyaInk
+
+需要 Android SDK Platform Tools 中的 [adb](https://developer.android.com/tools/adb)，以及允许调试和安装的系统。用数据线连接一台 XF-E97。只查询系统登记的应用版本时运行以下命令。
+
+```sh
+export PATH="$ANDROID_HOME/platform-tools:$PATH"
+python3 mac/nyaink_install.py --check
+```
+
+要安装并打开已构建的 `build/NyaInk-debug.apk`，运行 `python3 mac/nyaink_install.py`。它按 USB 连接选择讯飞设备，保留同签名应用的数据，等系统确认安装后再启动并核对主界面。不会修改默认桌面、开机图或休眠图。
+
+这台 T1B 的 2.1.2 固件拒绝了常规 ADB 安装和应用查询，返回 `not support command`。这种情况下工具无法确认安装状态。USB 文件传输成功只说明 APK 已经存入文件夹。
+
 ## USB 导入原厂书架
 
 讯飞 T1B 可通过 USB 数据线直接将文件传到原厂「讯飞阅读」，无需在设备安装 NyaInk 或启动 Wi-Fi 服务。仅此工具需要可选的 USB 依赖。

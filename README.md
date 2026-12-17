@@ -21,7 +21,7 @@ python3 -m unittest discover -s mac -v
 python3 mac/nyaink.py serve
 ```
 
-在允许安装应用的测试设备上安装 `build/NyaInk-debug.apk`。初次启动可离线试用手写和本地书架。卸载会清除离线数据。调试签名仅用于开发，勿用于正式分发。
+在允许安装应用的测试设备上安装 `build/NyaInk-debug.apk`。讯飞 XF-E97 可使用 [Mac 安装工具](mac/README.md#在讯飞上安装和打开-nyaink) 分别查询和安装。初次启动可离线试用手写和本地书架。卸载会清除离线数据。调试签名仅用于开发，勿用于正式分发。
 
 ## 桌面、启动图和休眠图
 
