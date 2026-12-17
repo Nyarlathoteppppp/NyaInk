@@ -141,11 +141,55 @@ class UsbTaskTests(unittest.TestCase):
         reader.sync(self.library, codex=True)
         codex.assert_not_called()
         upload.assert_called_once_with("讯飞阅读", "NyaInk-回复-2.txt",
-                                       "提问\n\n答复\n".encode("utf-8-sig"))
+                                       "提问\n\n答复\n".encode("utf-8-sig"), revisions=True)
         read.return_value = "下一题"
         self.assertIn("queued", reader.sync(self.library, codex=True))
         codex.assert_called_once_with(self.library, "3")
         upload.assert_called_once()
+
+    @patch.object(reader, "read_question", return_value="问题")
+    @patch.object(reader, "tablet")
+    def test_revised_reply_keeps_previous_editions_and_skips_unchanged(self, session, read):
+        cmd = session.return_value.__enter__.return_value
+        files = {"NyaInk-回复-10.txt": b"different task"}
+        reader.sync(self.library)
+
+        def transfer(answer, expected, *, new):
+            self.library.update("1", "done", answer)
+            data = f"问题\n\n{answer}\n".encode("utf-8-sig")
+            names = list(reversed(files))
+            replies = [pack("<II", 1, 9), bytes(52) + text(reader.READER),
+                       pack(f"<{len(names)+1}I", len(names), *range(20, 20 + len(names)))]
+            replies += [bytes(52) + text(n) for n in names]
+            if len(names) > 1:
+                replies.append(files[names[0]])
+            if new:
+                replies.extend([pack("<III", reader.STORAGE, 9, 88), b"", data])
+            cmd.reset_mock()
+            cmd.side_effect = replies
+            self.assertIn(expected, reader.sync(self.library))
+            writes = [c for c in cmd.call_args_list if c.args[0] in (reader.SEND_INFO, reader.SEND_OBJECT)]
+            if new:
+                self.assertNotIn(expected, files)
+                self.assertEqual(writes[0].kwargs["payload"][52:], text(expected) + bytes(3))
+                self.assertEqual(writes[1], call(reader.SEND_OBJECT, payload=data))
+                self.assertEqual(cmd.call_args_list[-1], call(reader.GET_OBJECT, 88))
+                files[expected] = data
+            else:
+                self.assertFalse(writes)
+
+        transfer("原文", "NyaInk-回复-1.txt", new=True)
+        transfer("修订", "NyaInk-回复-1-v2.txt", new=True)
+        transfer("修订", "NyaInk-回复-1-v2.txt", new=False)
+        transfer("原文", "NyaInk-回复-1-v3.txt", new=True)
+
+    @patch.object(reader, "entries")
+    def test_reply_revision_uses_number_even_after_deletion(self, entries):
+        entries.return_value = [("NyaInk-回复-1-v10.txt", 42), ("NyaInk-回复-1-v9.txt", 43)]
+        cmd = Mock(return_value=b"old")
+        self.assertEqual(reader._reply_target(cmd, 9, "NyaInk-回复-1.txt", b"changed"),
+                         ("NyaInk-回复-1-v11.txt", False))
+        cmd.assert_called_once_with(reader.GET_OBJECT, 42)
 
     @patch.object(reader, "read_question", return_value="再试一次")
     @patch.object(reader, "_upload")

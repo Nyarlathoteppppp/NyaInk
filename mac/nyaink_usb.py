@@ -7,6 +7,7 @@ from io import BytesIO
 from itertools import count
 import os
 from pathlib import Path
+import re
 import sqlite3
 import struct
 import subprocess
@@ -106,14 +107,16 @@ def status(cmd):
     return f"{model} · 电量 {battery}% · 可用 {free / 2**30:.2f} GiB / {total / 2**30:.2f} GiB"
 
 
-def find(cmd, parent, name):
+def entries(cmd, parent):
     handles = cmd(GET_HANDLES, STORAGE, 0, parent)
     for (handle,) in struct.iter_unpack("<I", handles[4:]):
         info = cmd(GET_INFO, handle)
         current, _ = mtp_text(info, OBJECT.size)
-        if current.casefold() == name.casefold():
-            return handle
-    return None
+        yield current, handle
+
+
+def find(cmd, parent, name):
+    return next((h for n, h in entries(cmd, parent) if n.casefold() == name.casefold()), None)
 
 
 def read_question():
@@ -152,10 +155,12 @@ def sync(library, *, codex=False):
     if codex and task["status"] in ("queued", "failed"):
         nyaink.run_codex(library, task_id)
         task = library.task(task_id)
+    summary = f"任务 {task_id}  {task['status']}  {task['title']!r}"
     if task["status"] != "done":
-        return f"任务 {task_id}  {task['status']}  {task['title']!r}"
+        return summary
     answer = f"{task['title']}\n\n{task['result']}\n"
-    return _upload(READER, f"NyaInk-回复-{task_id}.txt", answer.encode("utf-8-sig"))
+    transfer = _upload(READER, f"NyaInk-回复-{task_id}.txt", answer.encode("utf-8-sig"), revisions=True)
+    return f"{summary}\n{transfer}"
 
 
 def send(path):
@@ -165,15 +170,39 @@ def send(path):
     return _upload(OFFICE if suffix == ".docx" else READER, path.name, path.read_bytes())
 
 
-def _upload(folder, name, data):
+def _reply_target(cmd, parent, name, data):
+    # A Mac update can change the answer without changing the task number.
+    # Compare the newest edition only, including when an answer is reverted.
+    stem = Path(name).stem
+    pattern = re.compile(re.escape(stem) + r"(?:-v([1-9][0-9]*))?\.txt", re.IGNORECASE)
+    latest = None
+    for filename, handle in entries(cmd, parent):
+        match = pattern.fullmatch(filename)
+        if match:
+            version = int(match[1] or 1)
+            if latest is None or version > latest[0]:
+                latest = version, filename, handle
+    if latest is None:
+        return name, False
+    version, previous, handle = latest
+    if cmd(GET_OBJECT, handle) == data:
+        return previous, True
+    return f"{stem}-v{version + 1}.txt", False
+
+
+def _upload(folder, name, data, *, revisions=False):
     with tablet() as cmd:
         parent = find(cmd, ROOT, folder)
         if parent is None:
             raise OSError(f"未找到「{folder}」目录")
-        handle = find(cmd, parent, name)
-        if handle is not None:
-            if cmd(GET_OBJECT, handle) != data:
+        if revisions:
+            name, exists = _reply_target(cmd, parent, name, data)
+        else:
+            handle = find(cmd, parent, name)
+            exists = handle is not None
+            if exists and cmd(GET_OBJECT, handle) != data:
                 raise FileExistsError("同名文件内容不同，已保留原文件，请改名后重试")
+        if exists:
             return f"文件已存在，内容一致，未重复发送 · {name}"
 
         filename = name.encode("utf-16le") + b"\0\0"
