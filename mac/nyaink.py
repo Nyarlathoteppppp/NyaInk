@@ -52,11 +52,24 @@ class Library:
         db.row_factory = sqlite3.Row
         return closing(db)
 
-    def create(self, title):
+    def create(self, title, *, source=None):
         if not isinstance(title, str) or not title.strip():
             raise ValueError("请输入任务内容")
-        with self.connect() as db:
-            cursor = db.execute("INSERT INTO tasks(title) VALUES (?)", (title.strip(),))
+        title = title.strip()
+        with self.connect() as db, db:
+            if source is not None:
+                # A saved document is read again when collecting its reply.
+                # Claim it and record its task together, even on a second launch.
+                db.execute("BEGIN IMMEDIATE")
+                db.execute("""CREATE TABLE IF NOT EXISTS imports (
+                    source TEXT PRIMARY KEY, task_id INTEGER NOT NULL REFERENCES tasks(id))""")
+                last = db.execute("""SELECT id, title FROM imports JOIN tasks ON id=task_id
+                                     WHERE source=?""", (source,)).fetchone()
+                if last and last["title"] == title:
+                    return str(last["id"])
+            cursor = db.execute("INSERT INTO tasks(title) VALUES (?)", (title,))
+            if source is not None:
+                db.execute("INSERT OR REPLACE INTO imports VALUES (?, ?)", (source, cursor.lastrowid))
             return str(cursor.lastrowid)
 
     def tasks(self):
@@ -71,12 +84,14 @@ class Library:
                 raise ValueError("任务不存在")
             return dict(row, id=str(row["id"]))
 
-    def update(self, task_id, status, result, *, claim=False):
+    def update(self, task_id, status, result, *, from_status=None):
         sql = "UPDATE tasks SET status=?, result=? WHERE id=?"
-        if claim:
-            sql += " AND status='queued'"
+        params = [status, result, task_id]
+        if from_status is not None:
+            sql += " AND status=?"
+            params.append(from_status)
         with self.connect() as db:
-            if not db.execute(sql, (status, result, task_id)).rowcount:
+            if not db.execute(sql, params).rowcount:
                 raise ValueError("任务不存在或已被接手")
 
     def catalog(self):
@@ -179,18 +194,19 @@ def server_for(library, host="127.0.0.1", port=8717):
 
 
 def run_codex(library, task_id):
-    """Only the interactive local CLI can claim a queued question for Codex."""
+    """Only the interactive local CLI can start or retry a Codex task."""
     task = library.task(task_id)
-    if task["status"] != "queued":
-        raise ValueError("仅可接手 queued 任务")
+    if task["status"] not in ("queued", "failed"):
+        raise ValueError("仅可接手 queued 或重试 failed 任务")
     if not sys.stdin.isatty():
         raise ValueError("请在本机交互式终端确认")
     # repr escapes terminal control sequences from untrusted task text.
     print(f"待发送给 Codex 的问题：{task['title']!r}")
     print(f"工作目录：{Path.cwd()}。回答将同步给已配对设备。")
-    if input("运行只读 Codex？输入 yes 确认：") != "yes":
+    action = "重试" if task["status"] == "failed" else "运行"
+    if input(f"{action}只读 Codex？输入 yes 确认：") != "yes":
         return
-    library.update(task_id, "running", "Codex 正在处理", claim=True)
+    library.update(task_id, "running", "Codex 正在处理", from_status=task["status"])
     try:
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "answer.txt"

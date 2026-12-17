@@ -1,10 +1,15 @@
 """Offline MTP protocol tests. No USB connection or optional packages needed."""
 
+from contextlib import redirect_stdout
+from io import BytesIO, StringIO
 from pathlib import Path
 from struct import pack, unpack_from
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, call, patch
+from zipfile import ZipFile
 
+import nyaink
 import nyaink_usb as reader
 
 
@@ -31,11 +36,11 @@ class UsbTests(unittest.TestCase):
         with self.assertRaisesRegex(OSError, "0x200f"):
             reader.transaction(source, sink, 3, reader.GET_OBJECT, 21)
 
-    def simulate(self, *, existing=False, readback=b"book"):
+    def simulate(self, *, existing=False, readback=b"book", folder="讯飞阅读"):
         session = patch.object(reader, "tablet")
         cmd = session.start().return_value.__enter__.return_value
         self.addCleanup(session.stop)
-        responses = [pack("<II", 1, 9), bytes(52) + text("讯飞阅读")]
+        responses = [pack("<II", 1, 9), bytes(52) + text(folder)]
         if existing:
             responses += [pack("<II", 1, 21), bytes(52) + text("墨水屏.pdf")]
         else:
@@ -79,3 +84,95 @@ class UsbTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             reader.send(Path("sample.apk"))
         session.assert_not_called()
+
+    @patch.object(Path, "read_bytes", return_value=b"docx")
+    def test_docx_goes_to_office_and_original_is_read_back(self, _):
+        cmd = self.simulate(readback=b"docx", folder="office文档")
+        self.assertIn("office文档/NyaInk-提问.docx", reader.send(Path(reader.QUESTION)))
+        self.assertEqual(cmd.call_args_list[-1], call(reader.GET_OBJECT, 21))
+
+
+def document(paragraphs):
+    data = BytesIO()
+    with ZipFile(data, "w") as file:
+        file.writestr("word/document.xml", """
+            <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+                <w:body>""" + paragraphs + """</w:body>
+            </w:document>""")
+        file.writestr("word/footer1.xml", "不应导入操作说明")
+    return data.getvalue()
+
+
+class UsbTaskTests(unittest.TestCase):
+    def setUp(self):
+        home = TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.library = nyaink.Library(home.name)
+
+    @patch.object(reader, "tablet")
+    def test_question_uses_dedicated_file_and_body_only(self, session):
+        cmd = session.return_value.__enter__.return_value
+        cmd.side_effect = [
+            pack("<II", 1, 4), bytes(52) + text("office文档"),
+            pack("<III", 2, 8, 9), bytes(52) + text("其他.docx"),
+            bytes(52) + text(reader.QUESTION),
+            document("""<w:p><w:r><w:t>一</w:t></w:r><w:r><w:t>起</w:t><w:br/>
+                <w:t>看书</w:t></w:r></w:p><w:p><w:r><w:t>可以吗？</w:t></w:r></w:p>""")
+        ]
+        self.assertEqual(reader.read_question(), "一起\n看书\n可以吗？")
+        self.assertEqual(cmd.call_args_list[-1], call(reader.GET_OBJECT, 9))
+
+    def test_empty_or_invalid_question(self):
+        for contents in (b"not a zip", document("<w:p/>"), document("<w:p>")):
+            with self.assertRaises(ValueError):
+                reader.question_text(contents)
+
+    @patch.object(reader, "read_question", return_value="提问")
+    @patch.object(reader, "_upload")
+    @patch.object(nyaink, "run_codex")
+    def test_repeat_sync_reuses_task_and_returns_only_its_own_answer(self, codex, upload, read):
+        self.library.create("提问")
+        self.assertIn("queued", reader.sync(self.library))
+        self.assertIn("queued", reader.sync(self.library))
+        codex.assert_not_called()
+        upload.assert_not_called()
+        self.assertEqual(len(self.library.tasks()), 2)
+        self.library.update("2", "done", "答复")
+        reader.sync(self.library, codex=True)
+        codex.assert_not_called()
+        upload.assert_called_once_with("讯飞阅读", "NyaInk-回复-2.txt",
+                                       "提问\n\n答复\n".encode("utf-8-sig"))
+        read.return_value = "下一题"
+        self.assertIn("queued", reader.sync(self.library, codex=True))
+        codex.assert_called_once_with(self.library, "3")
+        upload.assert_called_once()
+
+    @patch.object(reader, "read_question", return_value="再试一次")
+    @patch.object(reader, "_upload")
+    @patch("nyaink.subprocess.run")
+    @patch("sys.stdin.isatty", return_value=True)
+    def test_failed_task_retry_requires_confirmation(self, tty, launch, upload, read):
+        reader.sync(self.library)
+        self.library.update("1", "failed", "上次未完成")
+        with redirect_stdout(StringIO()), patch("builtins.input", return_value="no"):
+            reader.sync(self.library, codex=True)
+        launch.assert_not_called()
+        upload.assert_not_called()
+        self.assertEqual(self.library.task("1")["status"], "failed")
+
+        def answer(argv, **kwargs):
+            self.assertEqual(self.library.task("1")["status"], "running")
+            Path(argv[argv.index("--output-last-message") + 1]).write_text("完成", encoding="utf-8")
+
+        launch.side_effect = answer
+        with redirect_stdout(StringIO()), patch("builtins.input", return_value="yes"):
+            reader.sync(self.library, codex=True)
+        self.assertEqual(self.library.task("1")["status"], "done")
+        self.assertEqual(upload.call_args.args[1], "NyaInk-回复-1.txt")
+
+    def test_stale_confirmation_cannot_claim_a_finished_task(self):
+        task_id = self.library.create("待回答")
+        self.library.update(task_id, "done", "手动回填")
+        with self.assertRaises(ValueError):
+            self.library.update(task_id, "running", "", from_status="queued")
+        self.assertEqual(self.library.task(task_id)["result"], "手动回填")

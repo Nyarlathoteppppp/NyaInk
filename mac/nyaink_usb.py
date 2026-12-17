@@ -1,17 +1,27 @@
 #!/usr/bin/env python3
-"""Optional USB import into the stock iFlytek T1B reader over MTP."""
+"""Transfer reading and office documents over the stock iFlytek T1B MTP interface."""
 
 import argparse
 from contextlib import contextmanager
+from io import BytesIO
 from itertools import count
+import os
 from pathlib import Path
+import sqlite3
 import struct
+import subprocess
 import sys
+import xml.etree.ElementTree as ET
+from zipfile import BadZipFile, ZipFile
+
+import nyaink
 
 
 STORAGE = 0x10001
 ROOT = 0xFFFFFFFF
 READER = "讯飞阅读"
+OFFICE = "office文档"
+QUESTION = "NyaInk-提问.docx"
 HEADER = struct.Struct("<IHHI")  # Length, container type, code, transaction ID
 OBJECT = struct.Struct("<IH2xI26xI10x")  # Storage, format, size, parent
 GET_HANDLES, GET_INFO, GET_OBJECT = 0x1007, 0x1008, 0x1009
@@ -106,21 +116,67 @@ def find(cmd, parent, name):
     return None
 
 
-def send(path):
-    if path.suffix.lower() not in {".pdf", ".txt", ".epub", ".mobi"}:
-        raise ValueError("仅支持 PDF、TXT、EPUB 和 MOBI")
-    data = path.read_bytes()
+def read_question():
     with tablet() as cmd:
-        parent = find(cmd, ROOT, READER)
+        folder = find(cmd, ROOT, OFFICE)
+        handle = find(cmd, folder, QUESTION) if folder is not None else None
+        if handle is None:
+            raise FileNotFoundError(f"未找到「{OFFICE}/{QUESTION}」，请确认原文件已保存")
+        data = cmd(GET_OBJECT, handle)
+    return question_text(data)
+
+
+def question_text(data):
+    """Read body paragraphs only. The template keeps instructions in the footer."""
+    try:
+        with ZipFile(BytesIO(data)) as doc:
+            body = ET.fromstring(doc.read("word/document.xml"))
+    except (BadZipFile, KeyError, ET.ParseError) as exc:
+        raise ValueError(f"无法读取 {QUESTION}，请在 WPS 中保存为 DOCX 后重试") from exc
+    w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    spaces = {w + "br": "\n", w + "cr": "\n", w + "tab": "\t"}
+    paragraphs = []
+    for paragraph in body.iter(w + "p"):
+        text = "".join((item.text or "") if item.tag == w + "t" else spaces.get(item.tag, "")
+                       for item in paragraph.iter())
+        paragraphs.append(text)
+    question = "\n".join(paragraphs).strip()
+    if not question:
+        raise ValueError("正文中没有文字。请用键盘输入或把手写转成文字后保存")
+    return question
+
+
+def sync(library, *, codex=False):
+    task_id = library.create(read_question(), source=f"{OFFICE}/{QUESTION}")
+    task = library.task(task_id)
+    if codex and task["status"] in ("queued", "failed"):
+        nyaink.run_codex(library, task_id)
+        task = library.task(task_id)
+    if task["status"] != "done":
+        return f"任务 {task_id}  {task['status']}  {task['title']!r}"
+    answer = f"{task['title']}\n\n{task['result']}\n"
+    return _upload(READER, f"NyaInk-回复-{task_id}.txt", answer.encode("utf-8-sig"))
+
+
+def send(path):
+    suffix = path.suffix.lower()
+    if suffix not in {".pdf", ".txt", ".epub", ".mobi", ".docx"}:
+        raise ValueError("仅支持 PDF、TXT、EPUB、MOBI 和 DOCX")
+    return _upload(OFFICE if suffix == ".docx" else READER, path.name, path.read_bytes())
+
+
+def _upload(folder, name, data):
+    with tablet() as cmd:
+        parent = find(cmd, ROOT, folder)
         if parent is None:
-            raise OSError(f"未找到「{READER}」目录")
-        handle = find(cmd, parent, path.name)
+            raise OSError(f"未找到「{folder}」目录")
+        handle = find(cmd, parent, name)
         if handle is not None:
             if cmd(GET_OBJECT, handle) != data:
                 raise FileExistsError("同名文件内容不同，已保留原文件，请改名后重试")
-            return f"文件已存在，内容一致，未重复发送 · {path.name}"
+            return f"文件已存在，内容一致，未重复发送 · {name}"
 
-        filename = path.name.encode("utf-16le") + b"\0\0"
+        filename = name.encode("utf-16le") + b"\0\0"
         info = OBJECT.pack(STORAGE, 0x3000, len(data), parent)
         info += bytes([len(filename) // 2]) + filename + bytes(3)
         reply = cmd(SEND_INFO, STORAGE, parent, payload=info)
@@ -128,18 +184,23 @@ def send(path):
         cmd(SEND_OBJECT, payload=data)
         if cmd(GET_OBJECT, handle) != data:
             raise OSError("回读内容与本地文件不一致，请检查设备中的文件")
-    return f"已发送并回读核对 · {READER}/{path.name} · {len(data)} 字节"
+    return f"已发送并回读核对 · {folder}/{name} · {len(data)} 字节"
 
 
 def main():
-    parser = argparse.ArgumentParser(description="讯飞 T1B 原厂阅读器 USB 导入")
+    parser = argparse.ArgumentParser(description="讯飞 T1B USB 导入书籍和文档")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("status", help="查看型号、电量和存储空间")
-    commands.add_parser("send", help="导入单个阅读文件").add_argument("file", type=Path)
+    commands.add_parser("send", help="导入一本书或一份 DOCX 文档").add_argument("file", type=Path)
+    tasks = commands.add_parser("sync", help="读取提问文档，已有回复则送到原厂书架")
+    tasks.add_argument("--codex", action="store_true", help="在 Mac 上确认后交给只读 Codex")
     args = parser.parse_args()
     if args.command == "status":
         with tablet() as cmd:
             print(status(cmd))
+    elif args.command == "sync":
+        library = nyaink.Library(os.environ.get("NYAINK_HOME", nyaink.DEFAULT_HOME))
+        print(sync(library, codex=args.codex))
     else:
         print(send(args.file))
 
@@ -149,5 +210,6 @@ if __name__ == "__main__":
         main()
     except KeyboardInterrupt:
         sys.exit(130)
-    except (OSError, ValueError, RuntimeError, struct.error) as error:
+    except (OSError, ValueError, RuntimeError, struct.error, sqlite3.Error,
+            subprocess.CalledProcessError) as error:
         sys.exit(str(error))
