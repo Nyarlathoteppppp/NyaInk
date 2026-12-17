@@ -4,7 +4,7 @@
 
 ## 能做什么
 
-- **桌面**　显示日期和静态山景，打开任务、书架、手写或设备上已有的应用。
+- **桌面**　显示日期和可选插画，四个入口分别打开任务、书架、手写和应用。右上角可连接 Mac。
 - **任务**　在墨水屏提问，在 Mac 查看和接手。Mac 端可手动回填结果，或在本机确认后交给只读 Codex。仅处理 NyaInk 队列中的任务。
 - **书架**　从系统文件选择器导入，或从 Mac 下载 PDF、UTF-8 TXT 和 Markdown 源文。文件保留在应用内，记录阅读位置。
 - **手写**　支持手指和触笔，多页离线保存，可撤销和擦除。点「发送到 Mac」只发送当前页 PNG。
@@ -23,9 +23,12 @@ python3 mac/nyaink.py serve
 
 在允许安装应用的测试设备上安装 `build/NyaInk-debug.apk`。初次启动可离线试用手写和本地书架。卸载会清除离线数据。调试签名仅用于开发，勿用于正式分发。
 
-## 本地启动图
+## 桌面、启动图和休眠图
 
-将竖版 PNG 放在 `private/startup.png` 后运行 `./scripts/build.sh`。NyaInk 首次创建桌面时全屏等比显示，轻触可跳过，等待 2.5 秒自动进入桌面。未放图片时直接进入桌面。`private/` 和 `build/` 已被 Git 忽略，但打出的 APK 包含原图，分享前请留意。
+运行 `./scripts/build.sh` 时可分别提供两张本地图片。两张都可省略。`private/` 和 `build/` 已被 Git 忽略，但打出的 APK 包含原图，分享前请留意。
+
+- `private/mascot.png` 用作日期上方的横版插画，建议用白底、宽高比 2∶1 的图片。
+- `private/startup.png` 用作竖版启动图。首次创建桌面时全屏等比显示，轻触可跳过，等待 2.5 秒自动进入。未放图片时直接进入桌面。
 
 系统启动图单独打包，竖屏 825 × 1200，循环显示一张静态图。两个命令都只在本地生成文件。
 
@@ -35,6 +38,8 @@ python3 mac/nyaink.py serve
 | `python3 scripts/boot-screen.py` | `build/bootanimation.zip` | [Android 9 通用布局](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-9.0.0_r61/cmds/bootanimation/FORMAT.md)，2 fps，保留 PNG |
 
 这些 ZIP 仅含显示资源，不能当作系统升级包安装。安装 NyaInk APK 不会替换系统开机动画或通电时的厂商标志。
+
+讯飞的休眠图由系统单独显示。已在 2.2.0 的厂商资源中找到灯塔图 `android:drawable/black_sleep`。[休眠图实验](sleep-overlay/README.md)复用启动图制作资源覆盖包。Android 9 模拟器要求平台签名，尚未在实机替换休眠图。
 
 ## 与 Mac 配对
 

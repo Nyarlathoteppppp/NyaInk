@@ -57,7 +57,9 @@ public final class ReaderActivity extends Activity {
 
         LinearLayout root = Ink.base(this);
         LinearLayout header = Ink.row(this);
-        header.addView(Ink.button(this, "‹  书架", v -> finish()));
+        TextView back = Ink.action(this, "书架", 17, v -> finish());
+        back.setCompoundDrawablesWithIntrinsicBounds(R.drawable.back, 0, 0, 0);
+        header.addView(back);
         TextView title = Ink.text(this, name, 18, true);
         title.setSingleLine(true);
         title.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);

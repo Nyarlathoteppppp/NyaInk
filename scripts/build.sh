@@ -14,9 +14,11 @@ work="$(mktemp -d "$PWD/build/compile.XXXXXXXX")"
 trap 'rm -r "$work"' EXIT
 src=app/src/main
 mkdir "$work/assets"
-if [[ -f private/startup.png ]]; then
-    cp private/startup.png "$work/assets/startup.png"
-fi
+for art in startup mascot; do
+    if [[ -f "private/$art.png" ]]; then
+        cp "private/$art.png" "$work/assets/"
+    fi
+done
 "$tools/aapt2" compile --dir "$src/res" -o "$work/res.zip"
 "$tools/aapt2" link -I "$platform" -A "$work/assets" --manifest "$src/AndroidManifest.xml" --java "$work/gen" -o "$work/base.apk" "$work/res.zip"
 mkdir "$work/classes"

@@ -3,6 +3,7 @@ package io.nyaink;
 import android.app.Activity;
 import android.content.Context;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.view.Gravity;
@@ -43,7 +44,7 @@ final class Ink {
     private static GradientDrawable box(Context c, int fill) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(fill);
-        d.setStroke(dp(c, 1), BLACK);
+        d.setStroke(dp(c, 1), 0xff787878);
         d.setCornerRadius(dp(c, 4));
         return d;
     }
@@ -69,10 +70,22 @@ final class Ink {
         return b;
     }
 
-    static void rule(LinearLayout root, int thickness) {
-        View line = new View(root.getContext());
-        line.setBackgroundColor(BLACK);
-        root.addView(line, -1, dp(root.getContext(), thickness));
+    static TextView action(Context c, String label, int sp, View.OnClickListener click) {
+        TextView t = text(c, label, sp, false);
+        t.setGravity(Gravity.CENTER);
+        t.setMinimumHeight(dp(c, 48));
+        clickable(t, click);
+        return t;
+    }
+
+    static void clickable(View t, View.OnClickListener click) {
+        t.setFocusable(true);
+        StateListDrawable background = new StateListDrawable();
+        background.addState(new int[]{android.R.attr.state_pressed}, new ColorDrawable(0xffdddddd));
+        background.addState(new int[]{android.R.attr.state_focused}, new ColorDrawable(0xffeeeeee));
+        background.addState(new int[]{}, new ColorDrawable(PAPER));
+        t.setBackground(background);
+        t.setOnClickListener(click);
     }
 
     static LinearLayout.LayoutParams share() {
@@ -93,12 +106,12 @@ final class Ink {
 
     static LinearLayout page(Activity a, String title) {
         LinearLayout root = base(a);
-        LinearLayout header = row(a);
-        header.addView(button(a, "‹  返回", v -> a.finish()));
-        TextView heading = text(a, title, 23, true);
-        heading.setPadding(dp(a, 14), 0, 0, 0);
-        header.addView(heading, share());
-        root.addView(header);
+        TextView heading = action(a, title, 23, v -> a.finish());
+        heading.setCompoundDrawablesWithIntrinsicBounds(R.drawable.back, 0, 0, 0);
+        heading.setCompoundDrawablePadding(dp(a, 10));
+        heading.setContentDescription(title + "，返回");
+        heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        root.addView(heading, -2, -2);
         root.addView(new View(a), -1, dp(a, 12));
         return root;
     }

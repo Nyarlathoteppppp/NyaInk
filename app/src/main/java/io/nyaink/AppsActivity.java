@@ -27,7 +27,7 @@ public final class AppsActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         LinearLayout root = Ink.page(this, "应用");
-        root.addView(Ink.button(this, "在系统设置中选择默认桌面", v ->
+        root.addView(Ink.button(this, "默认桌面", v ->
                 launch(new Intent(Settings.ACTION_HOME_SETTINGS), "本机未开放默认桌面设置")));
 
         ListView list = new ListView(this);
