@@ -60,34 +60,52 @@ python3 mac/nyaink_usb.py stage-sleep
 
 ### 通过原厂文档和书架收发任务
 
-先准备一份名为 `NyaInk-提问.docx` 的普通 Word 文档，正文只写一个问题。默认读取这份文档的正文文字，不解析图片、批注和手写笔迹。首次导入和接收问题时，在已安装 USB 依赖的环境里运行以下命令。
+#### 在平板输入问题，让 Mac 上的 Codex 回答
+
+1. 在 T1B R_2.1.2 打开「笔记 → 写作 → 插入 → 文本」，用屏幕键盘输入问题。只需一页，不用手写笔。
+2. 点「分享 → WPS → 选中提问页 → 导出至 WPS」。实测点「分享」时平板需要联网。WPS 自动弹出使用须知时，DOCX 已保存在「office文档」，无需接受须知即可通过 USB 读回。
+3. 用数据线连接 Mac，在上面准备好的 USB 环境中执行以下命令。Mac 需已安装并登录 [Codex CLI](#可选的-codex-问答)。
+
+```sh
+python3 mac/nyaink_usb.py sync --choose --codex
+```
+
+输入刚导出的 DOCX 编号。列表只显示文件名，直接回车取消，编号无效时也不会读取正文。选定后，核对终端显示的问题和工作目录，确认无误再输入 `yes`。回答完成后，程序会将 TXT 写入「讯飞阅读」并读回比对。
+
+这条流程已在 R_2.1.2 实机走通。测试页输入 `825+1200`，Mac 上的 Codex 回答 `2025`，`NyaInk-回复-2.txt` 经 USB 写入并读回。文件名中的数字是本次任务编号。
+
+程序只读取 DOCX 正文文字，无法从图片、批注或手写笔迹提取问题。对于「日期_分享_…」命名的导出文档，若首个非空段落居中且内容与文件名里的日期相同，程序会跳过该标题。只有标题的文档不会生成任务。
+
+#### 使用固定模板或指定文件名
+
+也可以在 Mac 准备一份名为 `NyaInk-提问.docx` 的普通 Word 文档，正文只写一个问题。省略 `--choose` 和 `--docx` 时，`sync` 默认读取这份文档。
 
 ```sh
 python3 mac/nyaink_usb.py send 'NyaInk-提问.docx'
 python3 mac/nyaink_usb.py sync
 ```
 
-R_2.1.2 的文档入口是「更多阅读 → 文档」。若 WPS 可用，编辑正文、保存到原文件并关闭，再接入 Mac 运行 `sync`。如果笔记导出或另存时生成了新名称，可以先列出 `office文档` 顶层的 DOCX 文件名，选中一份同步。
+R_2.1.2 的文档入口是「更多阅读 → 文档」。如果笔记导出或另存时生成了新名称，可以先列出 `office文档` 顶层的 DOCX 文件名，再指定一份同步。
 
 ```sh
 python3 mac/nyaink_usb.py list-docx
 python3 mac/nyaink_usb.py sync --docx '阅读笔记_分享_2026_12_18_10_00_00.docx'
 ```
 
-将示例文件名换成列表里的实际名称。列文件时只读元数据，`sync` 只取指定文档。同一文件的正文保持不变时沿用原任务，改写正文或改用其他文件名会创建新任务。取回回复时继续使用同一文件名。
+将示例文件名换成列表里的实际名称。`--docx` 和 `--choose` 只能选一个。列文件时只读元数据，`sync` 只取指定文档。同一文件的正文保持不变时沿用原任务，改写正文或改用其他文件名会创建新任务。
 
 任务 1 的首次回复存为 `NyaInk-回复-1.txt`。如果在 Mac 上用 `update` 修订这条回复，再次同步会在书架新增 `NyaInk-回复-1-v2.txt`，原件保留。后续修订依次编号，内容与最新版相同时跳过。普通 `send` 仍然拒绝覆盖同名文件。
 
-普通 `sync` 只使用本地队列。手动回答时，将下面的 1 替换为刚刚显示的编号。
+不加 `--codex` 时，`sync` 只使用本地队列。手动回答固定模板里的问题时，将下面的 1 替换为刚刚显示的编号。
 
 ```sh
 python3 mac/nyaink.py update 1 done '这是本次问题的回复。'
 python3 mac/nyaink_usb.py sync
 ```
 
-也可以运行 `python3 mac/nyaink_usb.py sync --codex`。在 Mac 上核对问题和工作目录，输入 `yes` 后才会调用[只读 Codex](#可选的-codex-问答)。回答完成后自动传回书架。传输期间若断开连接，保留原问题，重新连接并运行 `sync` 即可取回已完成的回答。
+固定模板也可用 `python3 mac/nyaink_usb.py sync --codex` 发起问答。若传输中断，保留原问题，重新连接后运行 `sync` 取回已完成的回答。之前用 `--choose` 或 `--docx` 选过文件时，再次指定同一份文档。
 
-[T1B 手册第 71 页](https://download.iflyink.com/智能笔记本黑色版T1B使用手册.pdf#page=71)说明了 USB 导入文档的方法。[2.1.2 更新记录](https://gwapi.iflyink.com/api/getPubHistoryList.shtml?appId=T1)提到 WPS 文档编辑。实机已确认文档列表出现提问模板，书架能打开中文 TXT 回复和 PDF。WPS 首次启动要求同意使用须知，未验证原位保存。
+[T1B 手册第 71 页](https://download.iflyink.com/智能笔记本黑色版T1B使用手册.pdf#page=71)说明了 USB 导入文档的方法。[2.1.2 更新记录](https://gwapi.iflyink.com/api/getPubHistoryList.shtml?appId=T1)提到 WPS 文档编辑。实机已确认文档列表出现提问模板，书架能打开中文 TXT 回复和 PDF。尚未验证在 WPS 内编辑后原位保存。
 
 ## 连接设备
 

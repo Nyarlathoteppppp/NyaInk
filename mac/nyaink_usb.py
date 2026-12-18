@@ -130,6 +130,23 @@ def docx_entries(cmd):
             yield name, handle
 
 
+def choose_docx():
+    # The stock writing app makes a new timestamped filename on every export.
+    # Release MTP while the owner decides which document to open.
+    with tablet() as cmd:
+        names = [name for name, _ in docx_entries(cmd)]
+    if not names:
+        raise FileNotFoundError(f"「{OFFICE}」里没有 DOCX。可在平板「写作 → 分享 → WPS」导出。")
+    for number, name in enumerate(names, 1):
+        print(f"{number}  {name!r}")
+    choice = input("选择要收发的文档编号，直接回车取消：").strip()
+    if not choice:
+        return None
+    if not choice.isdecimal() or not 1 <= int(choice) <= len(names):
+        raise ValueError("没有这个编号，未读取文档正文")
+    return names[int(choice) - 1]
+
+
 def read_question(docx=QUESTION):
     with tablet() as cmd:
         for name, handle in docx_entries(cmd):
@@ -151,9 +168,19 @@ def question_text(data, name=QUESTION):
     w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
     spaces = {w + "br": "\n", w + "cr": "\n", w + "tab": "\t"}
     paragraphs = []
+    # R_2.1.2 puts an untitled note's date in a centered first paragraph and
+    # in its export name. An empty note must not turn that date into a question.
+    export_title, separator, _ = name.partition("_分享_")
+    auto_date = separator and re.fullmatch(r"\d{4}年\d{1,2}月\d{1,2}日", export_title)
     for paragraph in body.iter(w + "p"):
         text = "".join((item.text or "") if item.tag == w + "t" else spaces.get(item.tag, "")
                        for item in paragraph.iter())
+        if auto_date and text.strip():
+            auto_date = False
+            alignment = paragraph.find(f"{w}pPr/{w}jc")
+            if (text.strip() == export_title and alignment is not None
+                    and alignment.get(w + "val") == "center"):
+                continue
         paragraphs.append(text)
     question = "\n".join(paragraphs).strip()
     if not question:
@@ -266,8 +293,10 @@ def main():
     commands.add_parser("send", help="导入一本书或一份 DOCX 文档").add_argument("file", type=Path)
     commands.add_parser("list-docx", help=f"只列出「{OFFICE}」中的 DOCX 文件名，不读取正文")
     tasks = commands.add_parser("sync", help="读取提问文档，已有回复则送到原厂书架")
-    tasks.add_argument("--docx", default=QUESTION, metavar="文件名",
-                       help=f"指定「{OFFICE}」内的 DOCX 文件名，默认 {QUESTION}")
+    source = tasks.add_mutually_exclusive_group()
+    source.add_argument("--docx", default=QUESTION, metavar="文件名",
+                        help=f"指定「{OFFICE}」内的 DOCX 文件名，默认 {QUESTION}")
+    source.add_argument("--choose", action="store_true", help="先按编号选取一份平板上的 DOCX")
     tasks.add_argument("--codex", action="store_true", help="在 Mac 上确认后交给只读 Codex")
     args = parser.parse_args()
     if args.command == "status":
@@ -280,8 +309,12 @@ def main():
             for name, _ in docx_entries(cmd):
                 print(name)
     elif args.command == "sync":
+        name = choose_docx() if args.choose else args.docx
+        if name is None:
+            print("已取消，未读取文档正文")
+            return
         library = nyaink.Library(os.environ.get("NYAINK_HOME", nyaink.DEFAULT_HOME))
-        print(sync(library, docx=args.docx, codex=args.codex))
+        print(sync(library, docx=name, codex=args.codex))
     else:
         print(send(args.file))
 
@@ -289,7 +322,7 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, EOFError):
         sys.exit(130)
     except (OSError, ValueError, RuntimeError, struct.error, sqlite3.Error,
             subprocess.CalledProcessError) as error:

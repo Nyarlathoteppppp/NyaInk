@@ -1,6 +1,6 @@
 """Offline MTP protocol tests. No USB connection or optional packages needed."""
 
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import BytesIO, StringIO
 from pathlib import Path
 from struct import pack, unpack_from
@@ -155,6 +155,33 @@ class UsbTaskTests(unittest.TestCase):
         self.addCleanup(home.cleanup)
         self.library = nyaink.Library(home.name)
 
+    def test_untitled_export_skips_only_the_first_nonempty_centered_date(self):
+        name = "2025年3月14日_分享_2025_03_14_12_00_00.docx"
+        # The writing app puts an empty bookmark paragraph before the heading.
+        heading = """
+            <w:p><w:bookmarkStart w:id="0" w:name="_GoBack"/><w:bookmarkEnd w:id="0"/></w:p>
+            <w:p><w:pPr><w:jc w:val="center"/></w:pPr>
+                <w:r><w:rPr><w:b/></w:rPr><w:t>2025年3月14日</w:t></w:r></w:p>"""
+        body = "<w:p><w:r><w:t>这一天是星期几？</w:t></w:r></w:p>"
+        self.assertEqual(reader.question_text(document(heading + body), name), "这一天是星期几？")
+        with self.assertRaisesRegex(ValueError, "正文中没有文字"):
+            reader.question_text(document(heading), name)
+
+    def test_dates_in_question_body_are_preserved(self):
+        name = "2025年3月14日_分享_2025_03_14_12_00_00.docx"
+        date = "2025年3月14日"
+        centered = ('<w:p><w:pPr><w:jc w:val="center"/></w:pPr>'
+                    f'<w:r><w:t>{date}</w:t></w:r></w:p>')
+        for filename, body, expected in (
+            (name, centered + centered, date),
+            (name, centered.replace("center", "left"), date),
+            (name, "<w:p><w:r><w:t>会议</w:t></w:r></w:p>" + centered, "会议\n" + date),
+            (name.replace("14日", "15日"), centered, date),
+            (reader.QUESTION, centered, date),
+        ):
+            with self.subTest(filename=filename, body=body):
+                self.assertEqual(reader.question_text(document(body), filename), expected)
+
     @patch.object(reader, "tablet")
     def test_question_uses_dedicated_file_and_body_only(self, session):
         cmd = session.return_value.__enter__.return_value
@@ -181,6 +208,58 @@ class UsbTaskTests(unittest.TestCase):
         self.assertEqual(output.getvalue(), "日记.docx\n周会 节选.DOCX\n")
         self.assertEqual(cmd.call_args_list[2], call(reader.GET_HANDLES, reader.STORAGE, 0, 4))
         self.assertTrue(all(c.args[0] in (reader.GET_HANDLES, reader.GET_INFO) for c in cmd.call_args_list))
+
+    @patch.object(nyaink, "run_codex")
+    @patch.object(reader, "tablet")
+    @patch.object(reader, "entries")
+    def test_choose_reopens_only_the_selected_docx_by_name(self, entries, session, codex):
+        name = "阅读 笔记_分享_2025_03_14_12_00_00.docx"
+        entries.side_effect = [
+            [(reader.OFFICE, 4)], [("其他.docx", 7), ("书.pdf", 8), (name, 9)],
+            [(reader.OFFICE, 5)], [(name, 12), ("其他.docx", 9)],
+        ]
+        cmd = session.return_value.__enter__.return_value
+        cmd.return_value = document("<w:p><w:r><w:t>请解释圆周率</w:t></w:r></w:p>")
+
+        def select(_):
+            session.return_value.__exit__.assert_called_once()
+            cmd.assert_not_called()
+            return "2"
+
+        with patch("sys.argv", ["nyaink_usb.py", "sync", "--choose", "--codex"]), \
+                patch("builtins.input", side_effect=select), \
+                patch.object(nyaink, "Library", return_value=self.library), \
+                redirect_stdout(StringIO()) as output:
+            reader.main()
+        self.assertIn(f"2  {name!r}", output.getvalue())
+        self.assertNotIn("书.pdf", output.getvalue())
+        cmd.assert_called_once_with(reader.GET_OBJECT, 12)
+        self.assertEqual(self.library.task("1")["title"], "请解释圆周率")
+        codex.assert_called_once_with(self.library, "1")
+
+    @patch.object(nyaink, "Library")
+    @patch.object(reader, "tablet")
+    @patch.object(reader, "docx_entries", return_value=[("笔记.docx", 8)])
+    def test_choose_cancel_or_invalid_number_never_reads_a_document(self, _, session, library):
+        with patch("sys.argv", ["nyaink_usb.py", "sync", "--choose"]), \
+                redirect_stdout(StringIO()) as output:
+            with patch("builtins.input", return_value=""):
+                reader.main()
+            self.assertIn("已取消", output.getvalue())
+            for choice in ("0", "-1", "2", "abc"):
+                with self.subTest(choice=choice), patch("builtins.input", return_value=choice):
+                    with self.assertRaisesRegex(ValueError, "没有这个编号"):
+                        reader.main()
+        session.return_value.__enter__.return_value.assert_not_called()
+        library.assert_not_called()
+
+    @patch.object(reader, "tablet")
+    def test_choose_and_docx_are_mutually_exclusive(self, session):
+        with patch("sys.argv", ["nyaink_usb.py", "sync", "--choose", "--docx", "笔记.docx"]), \
+                redirect_stderr(StringIO()), self.assertRaises(SystemExit) as exit_code:
+            reader.main()
+        self.assertEqual(exit_code.exception.code, 2)
+        session.assert_not_called()
 
     @patch.object(nyaink, "run_codex")
     @patch.object(reader, "tablet")
