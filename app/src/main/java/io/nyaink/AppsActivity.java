@@ -13,11 +13,13 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
+import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
@@ -47,6 +49,17 @@ public final class AppsActivity extends Activity {
         actions.addView(Ink.button(this, "默认桌面", v ->
                 launch(new Intent(Settings.ACTION_HOME_SETTINGS), "本机未开放默认桌面设置")), right);
         root.addView(actions);
+        if (Build.VERSION.SDK_INT < 29) {
+            CheckBox boot = new CheckBox(this);
+            boot.setText("开机打开 NyaInk，保留当前默认桌面");
+            boot.setTextSize(16);
+            boot.setTextColor(Ink.BLACK);
+            boot.setButtonTintList(android.content.res.ColorStateList.valueOf(Ink.BLACK));
+            boot.setMinHeight(Ink.dp(this, 54));
+            boot.setChecked(BootReceiver.enabled(this));
+            boot.setOnCheckedChangeListener((button, enabled) -> BootReceiver.setEnabled(this, enabled));
+            root.addView(boot);
+        }
 
         ListView list = new ListView(this);
         root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));

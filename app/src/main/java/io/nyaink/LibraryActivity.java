@@ -35,6 +35,7 @@ import java.util.concurrent.Executors;
 public final class LibraryActivity extends Activity {
     private static final int PICK_BOOK = 10;
     static final String PROGRESS = "reading-position";
+    static final String LAST_BOOK = "/last-book";
     static final String BOOK = "book";
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Shelf shelf = new Shelf();
@@ -180,7 +181,10 @@ public final class LibraryActivity extends Activity {
     private void remove(String name) {
         runIo("正在删除…", () -> {
             Files.delete(new File(directory, name).toPath());
-            progress().edit().remove(name).remove(name + "/label").apply();
+            SharedPreferences prefs = progress();
+            SharedPreferences.Editor edit = prefs.edit().remove(name).remove(name + "/label");
+            if (name.equals(prefs.getString(LAST_BOOK, null))) edit.remove(LAST_BOOK);
+            edit.apply();
             return this::showLocal;
         });
     }

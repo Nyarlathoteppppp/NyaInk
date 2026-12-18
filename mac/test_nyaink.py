@@ -8,6 +8,7 @@ import io
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,77 @@ PNG = b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
     "+A8AAQUBAScY42YAAAAASUVORK5CYII="
 )
+
+
+class BonjourTests(unittest.TestCase):
+    # Never bind to a LAN address or publish anything from the test suite.
+    @patch("nyaink.subprocess.run")
+    def test_match_only_selected_lan_address(self, run):
+        run.return_value.stdout = """lo0: flags=8049<UP,LOOPBACK,RUNNING,MULTICAST>
+    inet 127.0.0.1 netmask 0xff000000
+utun4: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST>
+    inet 100.64.0.1 --> 100.64.0.1 netmask 0xffffffff
+en3: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST>
+    inet 192.168.2.123 netmask 0xffffff00 broadcast 192.168.2.255
+en0: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST>
+    inet 192.168.2.12 netmask 0xffffff00 broadcast 192.168.2.255
+"""
+        self.assertEqual(nyaink.bonjour_interface("192.168.2.12"), "en0")
+        self.assertEqual(nyaink.bonjour_interface("192.168.2.123"), "en3")
+        for ip in ("0.0.0.0", "localhost", "127.0.0.1", "100.64.0.1", "192.168.2.1"):
+            with self.assertRaises(ValueError):
+                nyaink.bonjour_interface(ip)
+        run.return_value.stdout += "bridge0: flags=<BROADCAST,MULTICAST>\n    inet 192.168.2.12\n"
+        with self.assertRaises(ValueError):
+            nyaink.bonjour_interface("192.168.2.12")
+
+    @patch("nyaink.subprocess.Popen")
+    def test_publishes_only_endpoint_and_reaps_on_exit(self, launch):
+        previous = signal.getsignal(signal.SIGTERM)
+        process = launch.return_value.__enter__.return_value
+        process.poll.return_value = None
+        with nyaink.BridgeServer(("192.168.1.21", 12345), nyaink.Handler,
+                                bind_and_activate=False) as server:
+            def interrupt():
+                server.service_actions()
+                signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
+
+            server.serve_forever = interrupt
+            with self.assertRaises(SystemExit):
+                server.serve_bonjour("en3")
+            self.assertIsNone(server.publisher)
+        launch.assert_called_once_with([
+            "/usr/bin/dns-sd", "-i", "en3", "-P", "NyaInk", "_nyaink._tcp.",
+            "local.", "12345", "nyaink-192-168-1-21.local.", "192.168.1.21"])
+        process.terminate.assert_called_once_with()
+        launch.return_value.__exit__.assert_called_once()
+        self.assertIs(signal.getsignal(signal.SIGTERM), previous)
+
+    @patch("nyaink.subprocess.Popen")
+    def test_publisher_failure_is_reported(self, launch):
+        launch.return_value.__enter__.return_value.poll.return_value = 1
+        with nyaink.BridgeServer(("192.168.1.21", 8717), nyaink.Handler,
+                                bind_and_activate=False) as server:
+            server.serve_forever = server.service_actions
+            with self.assertRaisesRegex(OSError, "Bonjour"):
+                server.serve_bonjour("en0")
+
+    @patch("nyaink.bonjour_interface", return_value="en0")
+    @patch("nyaink.server_for")
+    @patch("nyaink.Library")
+    def test_publication_is_explicit(self, library, server_for, interface):
+        server = server_for.return_value.__enter__.return_value
+        for flags in ([], ["--host", "192.168.1.5"]):
+            with patch("sys.argv", ["nyaink.py", "serve", *flags]), redirect_stdout(io.StringIO()):
+                nyaink.main()
+            interface.assert_not_called()
+            server.serve_bonjour.assert_not_called()
+        self.assertEqual(server.serve_forever.call_count, 2)
+        with patch("sys.argv", ["nyaink.py", "serve", "--host", "192.168.1.5", "--bonjour"]), \
+                redirect_stdout(io.StringIO()):
+            nyaink.main()
+        interface.assert_called_once_with("192.168.1.5")
+        server.serve_bonjour.assert_called_once_with("en0")
 
 
 class BridgeTests(unittest.TestCase):

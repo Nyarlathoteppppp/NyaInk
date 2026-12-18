@@ -377,7 +377,7 @@ public final class MainActivity extends Activity {
 
     private void updateReading() {
         SharedPreferences prefs = getSharedPreferences(LibraryActivity.PROGRESS, MODE_PRIVATE);
-        String name = prefs.getString("/last-book", null);
+        String name = prefs.getString(LibraryActivity.LAST_BOOK, null);
         if (name == null || !new File(getDir("books", MODE_PRIVATE), name).isFile()) {
             reading.setVisibility(View.GONE);
             return;

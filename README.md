@@ -4,7 +4,8 @@
 
 ## 能做什么
 
-- **桌面**　显示日期和可选插画，四个入口分别打开任务、书架、手写和应用。右上角可连接 Mac。
+- **桌面**　显示时钟、日期、电量和一周日历。读过书后出现「续读」。四个入口分别打开任务、书架、手写和应用。右上角可连接 Mac。
+- **应用**　可打开有启动入口的应用，查看应用信息，向系统提交安装 APK 或卸载普通应用的请求。安装权限和最终确认由 Android 管理。此功能需要先装好 NyaInk。
 - **任务**　在墨水屏提问，在 Mac 查看和接手。Mac 端可手动回填结果，或在本机确认后交给只读 Codex。仅处理 NyaInk 队列中的任务。
 - **书架**　从系统文件选择器导入，或从 Mac 下载 PDF、UTF-8 TXT 和 Markdown 源文。文件保留在应用内，记录阅读位置。
 - **手写**　支持手指和触笔，多页离线保存，可撤销和擦除。点「发送到 Mac」只发送当前页 PNG。
@@ -25,9 +26,12 @@ python3 mac/nyaink.py serve
 
 ## 桌面、启动图和休眠图
 
-运行 `./scripts/build.sh` 时可分别提供两张本地图片。两张都可省略。`private/` 和 `build/` 已被 Git 忽略，但打出的 APK 包含原图，分享前请留意。
+在允许更改主屏幕的设备上，从「应用 → 默认桌面」选择 NyaInk。想保留原有桌面时，Android 8 和 9 还可以勾选「应用 → 开机打开 NyaInk」。开关默认关闭。勾选后只在收到开机完成通知时启动一次，按 Home 仍回到系统选定的桌面。Android 10 起有[后台启动限制](https://developer.android.com/guide/components/activities/background-starts)，不显示此选项。
 
-- `private/mascot.png` 用作日期上方的横版插画，建议用白底、宽高比 2∶1 的图片。
+运行 `./scripts/build.sh` 时可提供下列本地素材。三项都可省略。`private/` 和 `build/` 已被 Git 忽略，但打出的 APK 包含所选原图和称呼，分享前请留意。
+
+- `private/owner.txt` 的第一行用作桌面问候语中的称呼。
+- `private/mascot.png` 用作时钟右侧的插画，建议用白底、近正方形的图片。
 - `private/startup.png` 用作竖版启动图。首次创建桌面时全屏等比显示，轻触可跳过，等待 2.5 秒自动进入。未放图片时直接进入桌面。
 
 系统启动图单独打包，竖屏 825 × 1200，循环显示一张静态图。两个命令都只在本地生成文件。
@@ -43,7 +47,7 @@ python3 mac/nyaink.py serve
 
 ## 与 Mac 配对
 
-默认服务只监听本机。要连接实机，在可信 Wi-Fi 下用 Mac 的局域网地址启动服务，例如 `python3 mac/nyaink.py serve --host 192.168.1.23`。在「连接 Mac」填入 `http://192.168.1.23:8717` 和终端显示的配对码。服务使用明文 HTTP，不要开放到公网。
+默认服务只监听本机。要连接实机，在可信 Wi-Fi 下用 Mac 的局域网地址启动服务，例如 `python3 mac/nyaink.py serve --host 192.168.1.23 --bonjour`。在「连接 Mac → 查找 Mac」选择设备，核对地址后填入终端显示的配对码。也可手动填入 `http://192.168.1.23:8717`。服务使用明文 HTTP，不要开放到公网。
 
 [Mac 端使用说明](mac/README.md) 包含书架目录、任务命令、Codex 接入和测试方法。Mac 端只依赖 Python 3.9+ 标准库，调用 Codex 时需要另装 Codex CLI。
 
@@ -52,4 +56,4 @@ python3 mac/nyaink.py serve
 - **Android 9 模拟器**　逻辑分辨率 825 × 1200。验证了无图启动、带图启动、轻触跳过、自动进入桌面和从书架返回。临时系统镜像分别显示了 PNG 和 T1 格式的 BMP。在系统设置的「默认应用 → 主屏幕应用」中选定 NyaInk 并等设置保存后，两次重启均自动进入桌面。
 - **讯飞实机**　USB 产品名 IFLYTEK AINOTE 9.7，代号 XF-E97，在实机「全部设置」底部确认版本 R_2.1.2。能通过 ADB 枚举，普通查询、调试提权和应用启动命令被拒绝，流式和非流式安装均未成功。标准 Fastboot 锁状态查询不可用，锁定状态未知。已正常回到 Android，MTP 可导入、回读及核对文件。默认桌面、系统开机图、翻页键、压感和墨水刷新仍待实机验收。
 - **USB 任务**　实机已验证导入示例 DOCX、Mac 从设备读回正文并创建任务、手动回填回复后发送 TXT、读回比对和重复同步。「更多阅读」中已打开桌面预览 PDF 和修订版中文回复 TXT，文档列表能看到提问 DOCX。WPS 原位保存尚未验证。
-- **固件范围**　[官网 T1B 下载页](https://iflyink.com/#/downloads/firmware?device=t1b) 本次提供 XFDXUT197E_R_2.2.0。包内 `/system/media/bootanimation.zip` 使用 `desc.txt` 和 `p1/0.bmp`。未取得 2.1.2 同版包，也未验证无法启动时的整机恢复路径。
+- **固件范围**　[官网 T1B 下载页](https://iflyink.com/#/downloads/firmware?device=t1b) 本次提供 XFDXUT197E_R_2.2.0。已离线还原并核对这版原厂 Recovery。未取得 2.1.2 同版包，也未验证无法启动时的整机恢复路径。见 [XF-E97 安装与恢复记录](docs/xf-e97.md)。

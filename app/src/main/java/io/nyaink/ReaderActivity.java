@@ -121,7 +121,7 @@ public final class ReaderActivity extends Activity {
                     next.setEnabled(page.hasNext);
                     position = page.position;
                     prefs.edit().putLong(book.getName(), position)
-                            .putString("/last-book", book.getName())
+                            .putString(LibraryActivity.LAST_BOOK, book.getName())
                             .putString(book.getName() + "/label", page.label).apply();
                 });
             } catch (Exception e) {

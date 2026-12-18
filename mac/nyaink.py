@@ -5,11 +5,13 @@ import argparse
 from base64 import urlsafe_b64encode
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from ipaddress import IPv4Address
 import json
 import os
 from pathlib import Path
 import secrets
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -185,9 +187,63 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(400, {"error": "请提交带 title 的 JSON 任务或完整的 PNG 笔记"})
 
 
+def bonjour_interface(host):
+    """Find the network that owns the selected LAN address, not the default route."""
+    try:
+        ip = IPv4Address(host)
+    except ValueError:
+        raise ValueError("--bonjour 需要用 --host 指定这台 Mac 的局域网 IPv4 地址") from None
+    if ip.is_loopback or ip.is_unspecified:
+        raise ValueError("--bonjour 需要用 --host 指定这台 Mac 的局域网 IPv4 地址")
+    config = subprocess.run(["/sbin/ifconfig", "-a", "inet"], check=True,
+                            stdout=subprocess.PIPE, text=True).stdout
+    interface = None
+    matches = set()
+    for line in config.splitlines():
+        if line and not line[0].isspace():
+            interface = line.split(":", 1)[0] if "BROADCAST" in line and "MULTICAST" in line else None
+        elif interface and line.split()[:2] == ["inet", host]:
+            matches.add(interface)
+    if len(matches) != 1:
+        raise ValueError(f"无法为 {host} 确定唯一的局域网接口，请检查 Wi-Fi 或以太网地址")
+    return matches.pop()
+
+
+class BridgeServer(ThreadingHTTPServer):
+    publisher = None
+
+    def service_actions(self):
+        if self.publisher is not None and self.publisher.poll() is not None:
+            raise OSError("Bonjour 发布进程已退出，请检查 dns-sd 输出")
+
+    def serve_bonjour(self, interface):
+        host, port = self.server_address
+        # Register only this IPv4 address. A normal host registration may also
+        # return IPv6 and aliases on which the HTTP server is not listening.
+        name = f"nyaink-{host.replace('.', '-')}.local."
+        command = ["/usr/bin/dns-sd", "-i", interface, "-P", "NyaInk",
+                   "_nyaink._tcp.", "local.", str(port), name, host]
+
+        def stop(signum, frame):
+            raise SystemExit(128 + signum)
+
+        old_handlers = {s: signal.signal(s, stop) for s in (signal.SIGTERM, signal.SIGHUP)}
+        try:
+            with subprocess.Popen(command) as process:
+                self.publisher = process
+                try:
+                    self.serve_forever()
+                finally:
+                    self.publisher = None
+                    process.terminate()
+        finally:
+            for sig, handler in old_handlers.items():
+                signal.signal(sig, handler)
+
+
 def server_for(library, host="127.0.0.1", port=8717):
     token = library.token()
-    server = ThreadingHTTPServer((host, port), Handler)
+    server = BridgeServer((host, port), Handler)
     server.library = library
     server.authorization = ("Bearer " + token).encode()
     return server
@@ -229,6 +285,8 @@ def main():
     serve = commands.add_parser("serve", help="启动书架、笔记和任务服务")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8717)
+    serve.add_argument("--bonjour", action="store_true",
+                       help="在 --host 指定的 Mac 局域网 IPv4 所在接口公布 NyaInk 服务")
     commands.add_parser("list", help="列出任务")
     commands.add_parser("create", help="创建任务，输出 ID").add_argument("title")
     commands.add_parser("show", help="查看一条任务").add_argument("id")
@@ -240,11 +298,15 @@ def main():
     args = parser.parse_args()
     library = Library(os.environ.get("NYAINK_HOME", DEFAULT_HOME))
     if args.command == "serve":
+        interface = bonjour_interface(args.host) if args.bonjour else None
         with server_for(library, args.host, args.port) as server:
             print(f"监听 http://{args.host}:{server.server_port}")
             print(f"书架 {library.books}\n笔记 {library.notes}")
             print(f"配对码 {library.token()}", flush=True)
-            server.serve_forever()
+            if interface:
+                server.serve_bonjour(interface)
+            else:
+                server.serve_forever()
     elif args.command == "list":
         for task in library.tasks():
             print(f"{task['id']}  {task['status']}  {task['title']!r}")

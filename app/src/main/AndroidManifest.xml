@@ -1,7 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.nyaink"
-    android:versionCode="4" android:versionName="0.1.3">
+    android:versionCode="5" android:versionName="0.1.4">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" android:maxSdkVersion="28"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES"/>
     <queries>
@@ -27,6 +28,11 @@
         <activity android:name=".TasksActivity" android:exported="false"/>
         <activity android:name=".ConnectionActivity" android:exported="false"/>
         <activity android:name=".AppsActivity" android:exported="false"/>
+        <receiver android:name=".BootReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+            </intent-filter>
+        </receiver>
         <activity android:name=".LibraryActivity" android:exported="false"/>
         <activity android:name=".ReaderActivity" android:exported="false"/>
         <activity android:name=".NotesActivity" android:exported="false"/>
