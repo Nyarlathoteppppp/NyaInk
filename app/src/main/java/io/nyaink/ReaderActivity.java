@@ -121,6 +121,7 @@ public final class ReaderActivity extends Activity {
                     next.setEnabled(page.hasNext);
                     position = page.position;
                     prefs.edit().putLong(book.getName(), position)
+                            .putString("/last-book", book.getName())
                             .putString(book.getName() + "/label", page.label).apply();
                 });
             } catch (Exception e) {
@@ -161,16 +162,15 @@ public final class ReaderActivity extends Activity {
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        if (PageKeys.handle(event, this::turn)) return true;
         int direction;
         switch (event.getKeyCode()) {
             case KeyEvent.KEYCODE_VOLUME_UP:
             case KeyEvent.KEYCODE_DPAD_LEFT:
-            case KeyEvent.KEYCODE_PAGE_UP:
                 direction = -1;
                 break;
             case KeyEvent.KEYCODE_VOLUME_DOWN:
             case KeyEvent.KEYCODE_DPAD_RIGHT:
-            case KeyEvent.KEYCODE_PAGE_DOWN:
                 direction = 1;
                 break;
             default:

@@ -158,13 +158,18 @@ public final class NotesActivity extends Activity {
         }, "note-upload").start();
     }
 
+    private void turn(int direction) {
+        int target = page + direction;
+        if (paper.pointer < 0 && target >= 1 && target <= total) open(target);
+    }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        return PageKeys.handle(event, this::turn) || super.dispatchKeyEvent(event);
+    }
+
     @Override public boolean onKeyDown(int code, KeyEvent event) {
-        if (code == KeyEvent.KEYCODE_PAGE_UP || code == KeyEvent.KEYCODE_VOLUME_UP) {
-            if (page > 1 && event.getRepeatCount() == 0) open(page - 1);
-            return true;
-        }
-        if (code == KeyEvent.KEYCODE_PAGE_DOWN || code == KeyEvent.KEYCODE_VOLUME_DOWN) {
-            if (page < total && event.getRepeatCount() == 0) open(page + 1);
+        if (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            if (event.getRepeatCount() == 0) turn(code == KeyEvent.KEYCODE_VOLUME_UP ? -1 : 1);
             return true;
         }
         return super.onKeyDown(code, event);

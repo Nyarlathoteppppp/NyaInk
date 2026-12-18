@@ -1,0 +1,17 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <vector android:width="28dp" android:height="16dp"
+            android:viewportWidth="28" android:viewportHeight="16">
+            <path android:strokeColor="#151515" android:strokeWidth="1.6"
+                android:strokeLineJoin="round" android:strokeLineCap="round"
+                android:pathData="M1,1H24V15H1Z M27,6V10"/>
+        </vector>
+    </item>
+    <item android:left="3dp" android:top="3dp" android:right="6dp" android:bottom="3dp">
+        <clip android:clipOrientation="horizontal" android:gravity="left">
+            <shape android:shape="rectangle">
+                <solid android:color="#151515"/>
+            </shape>
+        </clip>
+    </item>
+</layer-list>

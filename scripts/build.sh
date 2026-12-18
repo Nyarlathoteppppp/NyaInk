@@ -14,9 +14,9 @@ work="$(mktemp -d "$PWD/build/compile.XXXXXXXX")"
 trap 'rm -r "$work"' EXIT
 src=app/src/main
 mkdir "$work/assets"
-for art in startup mascot; do
-    if [[ -f "private/$art.png" ]]; then
-        cp "private/$art.png" "$work/assets/"
+for asset in startup.png mascot.png owner.txt; do
+    if [[ -f "private/$asset" ]]; then
+        cp "private/$asset" "$work/assets/"
     fi
 done
 "$tools/aapt2" compile --dir "$src/res" -o "$work/res.zip"

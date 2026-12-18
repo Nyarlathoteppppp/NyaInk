@@ -49,7 +49,7 @@ public final class LibraryActivity extends Activity {
         return dot == -1 ? "" : name.substring(dot + 1).toLowerCase(Locale.ROOT);
     }
 
-    private static boolean supported(String ext) {
+    static boolean supported(String ext) {
         return "pdf".equals(ext) || "txt".equals(ext) || "md".equals(ext);
     }
 
